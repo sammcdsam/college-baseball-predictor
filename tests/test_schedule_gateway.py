@@ -49,7 +49,8 @@ def _make_db():
             status TEXT DEFAULT 'scheduled',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            inning_text TEXT
+            inning_text TEXT,
+            status_locked INTEGER DEFAULT 0
         )
     """)
 

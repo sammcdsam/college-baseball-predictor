@@ -34,8 +34,10 @@ CT = pytz.timezone("America/Chicago")
 
 def run_browser_cmd(args: list, timeout: int = 30) -> dict:
     """Run an openclaw browser CLI command and return parsed JSON."""
-    cmd = [OPENCLAW_BIN, "browser"] + args + ["--browser-profile", PROFILE, "--json"]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # Parent options must precede the subcommand (openclaw >= 2026.4 strict parsing)
+    cmd = [OPENCLAW_BIN, "browser", "--browser-profile", PROFILE, "--json",
+           "--timeout", str(timeout * 1000)] + args
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 10)
     if result.returncode != 0:
         raise RuntimeError(f"Browser command failed: {result.stderr[:200]}")
     return json.loads(result.stdout)

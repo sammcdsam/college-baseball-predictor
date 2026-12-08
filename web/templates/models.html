@@ -3,137 +3,94 @@
 {% block title %}Model Performance - Dinger{% endblock %}
 
 {% block content %}
-<div class="mb-4 d-flex justify-content-between align-items-start">
-    <div>
-        <h1 class="h3">
-            <i class="bi bi-gear"></i> Model Performance
-        </h1>
-        <p class="text-muted">Win probability models, totals predictions, and ensemble analysis</p>
-    </div>
-    <a href="/models/trends" class="btn btn-outline-primary">
-        <i class="bi bi-graph-up-arrow"></i> Accuracy Trends
-    </a>
+<div class="mb-4">
+    <h1 class="h3">
+        <i class="bi bi-gear"></i> Model Performance
+    </h1>
+    <p class="text-muted">How well the win probability and totals models actually predict games</p>
 </div>
 
-{# ── Section 1: Model Leaderboard + Meta-Ensemble ── #}
+{# ── Section 1: Featured models + Meta-Ensemble ── #}
 <div class="row">
-    <!-- Model Accuracy Leaderboard -->
+    <!-- Featured models -->
     <div class="col-lg-7">
         <div class="card">
             <div class="card-header bg-maroon">
-                <i class="bi bi-trophy"></i> Win Probability — Model Leaderboard
+                <i class="bi bi-trophy"></i> Win Probability — Featured Models
             </div>
             <div class="card-body">
-                {% if model_data and model_data[0].accuracy %}
+                {% if featured %}
                 <div class="table-responsive">
                     <table class="table table-hover table-sm mb-0">
                         <thead>
                             <tr>
                                 <th>Model</th>
-                                <th class="text-center">7-Day (Raw)</th>
-                                <th class="text-center">All-Time (Raw)</th>
-                                <th class="text-center">7-Day Strict</th>
-                                <th class="text-center">All-Time Strict</th>
-                                <th class="text-center">Strict N</th>
-                                <th class="text-center">Coverage</th>
-                                <th class="text-center">Trend (Strict)</th>
-                                <th class="text-center">Games (Raw)</th>
+                                <th class="text-center">Accuracy</th>
+                                <th class="text-center">Games</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {# Models already sorted: meta → core → legacy #}
-                            {% for model in model_data if model.accuracy and model.accuracy.all_time_accuracy %}
-                            {% if loop.first or model.tier != model_data[loop.index0 - 1].tier %}
-                            <tr class="table-light">
-                                <td colspan="9" class="small fw-bold text-uppercase text-muted py-1">
-                                    {% if model.tier == 'meta' %}⭐ Stacking Model
-                                    {% elif model.tier == 'core' %}📊 Active Models (feed meta-ensemble)
-                                    {% elif model.tier == 'legacy' %}📦 Legacy (historical only)
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endif %}
-                            <tr class="{% if model.name == 'meta_ensemble' %}table-active{% elif model.tier == 'legacy' %}text-muted{% endif %}">
+                            {% for model in featured %}
+                            <tr>
                                 <td>
-                                    {% if model.name == 'meta_ensemble' %}<i class="bi bi-stars text-warning"></i> {% endif %}
-                                    <strong>{{ model.display_name or model.name }}</strong>
+                                    <strong>{{ model.name|model_name }}</strong>
                                     {% if model.description %}
                                     <br><small class="text-muted">{{ model.description }}</small>
                                     {% endif %}
                                 </td>
-                                <td class="text-center">
-                                    {% if model.accuracy.recent_accuracy is not none %}
-                                    <span class="{% if model.accuracy.recent_accuracy > 0.70 %}text-success fw-bold{% elif model.accuracy.recent_accuracy > 0.55 %}text-success{% elif model.accuracy.recent_accuracy < 0.45 %}text-danger{% endif %}">
-                                        {{ (model.accuracy.recent_accuracy * 100)|round(1) }}%
-                                    </span>
-                                    {% else %}
-                                    <span class="text-muted">—</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if model.accuracy.all_time_accuracy is not none %}
-                                    <span class="{% if model.accuracy.all_time_accuracy > 0.70 %}text-success fw-bold{% elif model.accuracy.all_time_accuracy > 0.65 %}text-success{% endif %}">
-                                        {{ (model.accuracy.all_time_accuracy * 100)|round(1) }}%
-                                    </span>
-                                    {% else %}
-                                    <span class="text-muted">—</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if model.accuracy.strict_recent_accuracy is not none %}
-                                    <span class="{% if model.accuracy.strict_recent_accuracy > 0.70 %}text-success fw-bold{% elif model.accuracy.strict_recent_accuracy > 0.55 %}text-success{% elif model.accuracy.strict_recent_accuracy < 0.45 %}text-danger{% endif %}">
-                                        {{ (model.accuracy.strict_recent_accuracy * 100)|round(1) }}%
-                                    </span>
-                                    {% else %}
-                                    <span class="text-muted">—</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if model.accuracy.strict_all_time_accuracy is not none %}
-                                    <span class="{% if model.accuracy.strict_all_time_accuracy > 0.70 %}text-success fw-bold{% elif model.accuracy.strict_all_time_accuracy > 0.65 %}text-success{% endif %}">
-                                        {{ (model.accuracy.strict_all_time_accuracy * 100)|round(1) }}%
-                                    </span>
-                                    {% else %}
-                                    <span class="text-muted">—</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    <span class="badge bg-dark">{{ model.accuracy.strict_all_time_predictions or 0 }}</span>
-                                </td>
-                                <td class="text-center">
-                                    {% if model.accuracy.strict_coverage_pct is not none %}
-                                    {% set cov = model.accuracy.strict_coverage_pct * 100 %}
-                                    <span class="{% if cov >= 70 %}text-success fw-bold{% elif cov >= 30 %}text-warning{% else %}text-danger{% endif %}">{{ cov|round(1) }}%</span>
-                                    {% else %}
-                                    <span class="text-muted">—</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if model.accuracy.strict_recent_accuracy is not none and model.accuracy.strict_all_time_accuracy is not none %}
-                                        {% set delta = (model.accuracy.strict_recent_accuracy - model.accuracy.strict_all_time_accuracy) * 100 %}
-                                        {% if delta > 1 %}
-                                        <span class="badge bg-success"><i class="bi bi-arrow-up"></i> +{{ delta|round(1) }}</span>
-                                        {% elif delta < -1 %}
-                                        <span class="badge bg-danger"><i class="bi bi-arrow-down"></i> {{ delta|round(1) }}</span>
-                                        {% else %}
-                                        <span class="badge bg-secondary">{{ '%+.1f'|format(delta) }}</span>
-                                        {% endif %}
-                                    {% else %}
-                                    <span class="text-muted">—</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center">
-                                    <span class="badge bg-secondary">{{ model.accuracy.all_time_predictions }}</span>
-                                </td>
+                                <td class="text-center"><strong>{{ model.pct }}%</strong></td>
+                                <td class="text-center"><span class="badge bg-secondary">{{ model.games }}</span></td>
                             </tr>
                             {% endfor %}
+                            {% if baseline.pct is not none %}
+                            <tr class="table-light text-muted">
+                                <td>
+                                    Always pick home team
+                                    <br><small>Baseline — any useful model must beat this</small>
+                                </td>
+                                <td class="text-center">{{ baseline.pct }}%</td>
+                                <td class="text-center"><span class="badge bg-secondary">{{ baseline.n }}</span></td>
+                            </tr>
+                            {% endif %}
                         </tbody>
                     </table>
                 </div>
+                <p class="small text-muted mt-2 mb-2">
+                    These four are statistically tied — differences are within noise.
+                </p>
+
+                <details class="mt-2">
+                    <summary class="text-muted small">All {{ all_models|length }} models</summary>
+                    <div class="table-responsive mt-2">
+                        <table class="table table-sm mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Model</th>
+                                    <th class="text-center">Accuracy</th>
+                                    <th class="text-center">Games</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for model in all_models %}
+                                <tr>
+                                    <td>
+                                        {{ model.name|model_name }}
+                                        {% if model.description %}
+                                        <br><small class="text-muted">{{ model.description }}</small>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center">{{ model.pct }}%</td>
+                                    <td class="text-center"><span class="badge bg-secondary">{{ model.games }}</span></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+
                 <div class="mt-2">
                     <small class="text-muted">
-                        <strong>Strict</strong> = non-backfill predictions made before first pitch cutoff (game time minus 5 min).
-                        Coverage = strict rows ÷ raw graded rows.
+                        Accuracy counts only predictions locked in before first pitch (backfilled rows excluded).
                     </small>
                 </div>
                 {% else %}
@@ -155,8 +112,10 @@
             <div class="card-body">
                 {% if meta_feature_importance %}
                 <p class="text-muted small mb-2">
-                    XGBoost stacking model combining 12 diverse sub-models. Trained on <strong>{{ meta_training_size }}</strong> games
-                    (walk-forward validation). {{ meta_accuracy.get('meta_ensemble', {}).get('total', '?') }} graded predictions.
+                    XGBoost stacking model combining 12 sub-models through 15 input features
+                    (12 model probabilities + 3 agreement signals).
+                    Trained on <strong>{{ meta_training_size }}</strong> games (walk-forward validation).
+                    {% if meta_strict.strict_all_time_predictions %}{{ meta_strict.strict_all_time_predictions }} graded pregame predictions.{% endif %}
                     <br><strong>Note:</strong> Importance is split gain contribution, not a direct blend weight.
                 </p>
                 {% set max_imp = meta_feature_importance.values()|list|first if meta_feature_importance else 1 %}
@@ -171,7 +130,6 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {# Show top 10 features, collapse the rest #}
                             {% for name, imp in top_features[:10] %}
                             <tr>
                                 <td class="small">{{ name }}</td>
@@ -188,85 +146,33 @@
                         </tbody>
                     </table>
                 </div>
-                {% if top_features|length > 10 %}
-                <div class="mt-2">
-                    <a class="text-muted small" data-bs-toggle="collapse" href="#moreFeatures" role="button" aria-expanded="false">
-                        <i class="bi bi-chevron-down"></i> {{ top_features|length - 10 }} more features
-                    </a>
-                    <div class="collapse mt-1" id="moreFeatures">
-                        <table class="table table-sm table-borderless small mb-0">
-                            <tbody>
-                                {% for name, imp in top_features[10:] %}
-                                <tr>
-                                    <td>{{ name }}</td>
-                                    <td class="text-end">{{ (imp * 100)|round(1) }}%</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                {% endif %}
                 {% else %}
                 <p class="text-muted">Meta-ensemble not yet trained. Run: <code>python3 scripts/train_meta_ensemble.py</code></p>
                 {% endif %}
-
-                {# Legacy weights collapsed #}
-                <div class="mt-3 pt-2 border-top">
-                    <a class="text-muted small" data-bs-toggle="collapse" href="#legacyWeights" role="button" aria-expanded="false">
-                        <i class="bi bi-chevron-down"></i> Legacy static ensemble weights
-                    </a>
-                    <div class="collapse mt-2" id="legacyWeights">
-                        <table class="table table-sm table-borderless small mb-0">
-                            <tbody>
-                                {% for model in model_data|sort(attribute='weight', reverse=true) if model.weight > 0 %}
-                                <tr>
-                                    <td>{{ model.name }}</td>
-                                    <td class="text-end">{{ model.weight_pct|round(1) }}%</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
             </div>
         </div>
-
-        {# Calibration — only show if any model has non-default values #}
-        {% if has_active_calibration and calibration_report %}
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-sliders"></i> Calibration (Platt)
-            </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0">
-                        <thead>
-                            <tr><th>Model</th><th class="text-center">a</th><th class="text-center">b</th><th class="text-center">Samples</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for row in calibration_report %}
-                            {% if (row.a - 1.0)|abs > 0.001 or row.b|abs > 0.001 %}
-                            <tr>
-                                <td>{{ row.model_name }}</td>
-                                <td class="text-center">{{ '%.3f'|format(row.a) }}</td>
-                                <td class="text-center">{{ '%.3f'|format(row.b) }}</td>
-                                <td class="text-center"><span class="badge bg-secondary">{{ row.n_samples }}</span></td>
-                            </tr>
-                            {% endif %}
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                <small class="text-muted"><code>a</code> scales confidence, <code>b</code> is bias correction.</small>
-            </div>
-        </div>
-        {% endif %}
     </div>
 </div>
 
-{# ── Section 2: Model Descriptions ── #}
-<div class="card">
+{# ── Section 2: Rolling accuracy chart ── #}
+{% if chart_dates %}
+<div class="card mt-4">
+    <div class="card-header">
+        <i class="bi bi-graph-up"></i> Accuracy Over the Season
+    </div>
+    <div class="card-body">
+        <div style="position: relative; height: 340px; width: 100%;">
+            <canvas id="rollingChart"></canvas>
+        </div>
+        <p class="text-muted small mt-2 mb-0">
+            7-day rolling accuracy &middot; season ran Feb 13 – May 29, 2026
+        </p>
+    </div>
+</div>
+{% endif %}
+
+{# ── Section 3: Model Descriptions ── #}
+<div class="card mt-4">
     <div class="card-header">
         <i class="bi bi-book"></i> Model Descriptions
         <small class="text-muted ms-2">Click to expand</small>
@@ -281,14 +187,13 @@
                 </h2>
                 <div id="desc-meta" class="accordion-collapse collapse">
                     <div class="accordion-body small">
-                        <p>Trained stacking model that learns the optimal way to combine all 14 models. Uses XGBoost and Logistic Regression to learn <em>when</em> to trust each model based on context.</p>
+                        <p>Trained stacking model that learns the optimal way to combine 12 diverse sub-models. Uses XGBoost and Logistic Regression to learn <em>when</em> to trust each model based on context.</p>
                         <div class="row">
                             <div class="col-md-6">
-                                <strong>20 Input Features:</strong>
+                                <strong>15 Input Features:</strong>
                                 <ul>
-                                    <li><em>Model Predictions (14):</em> Home win probability from each base model</li>
+                                    <li><em>Model Predictions (12):</em> Home win probability from each sub-model</li>
                                     <li><em>Agreement (3):</em> Home-vote count, average probability, max-min spread</li>
-                                    <li><em>Context (3):</em> Elo diff, same-conference flag, any-team-ranked flag</li>
                                 </ul>
                             </div>
                             <div class="col-md-6">
@@ -330,14 +235,14 @@
             <div class="accordion-item">
                 <h2 class="accordion-header">
                     <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#desc-neural">
-                        Neural Network <small class="text-muted ms-2">— PyTorch deep learning on 81 features</small>
+                        Neural Network <small class="text-muted ms-2">— PyTorch deep learning on 83 features</small>
                     </button>
                 </h2>
                 <div id="desc-neural" class="accordion-collapse collapse">
                     <div class="accordion-body small">
                         <p>Deep neural network (PyTorch) trained on 6,000+ historical games + 2026 season data. Two-phase training: base training on historical, then fine-tuned on recent games.</p>
-                        <strong>81 Features:</strong> Team strength (Elo, win%, form), batting (AVG, OBP, SLG, OPS, wRC+, wOBA, ISO), pitching (ERA, WHIP, K/9, FIP, xFIP, SIERA), weather, and game context.
-                        <br><strong>Architecture:</strong> 81→128→64→32→1 (ReLU + dropout)
+                        <strong>83 Features:</strong> Team strength (Elo, win%, form), batting (AVG, OBP, SLG, OPS, wRC+, wOBA, ISO), pitching (ERA, WHIP, K/9, FIP, xFIP, SIERA), weather, and game context.
+                        <br><strong>Architecture:</strong> 83→128→64→32→1 (GELU + dropout)
                     </div>
                 </div>
             </div>
@@ -369,12 +274,12 @@
             <div class="accordion-item">
                 <h2 class="accordion-header">
                     <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#desc-xgboost">
-                        XGBoost / LightGBM <small class="text-muted ms-2">— Gradient boosted trees on 81 features</small>
+                        XGBoost / LightGBM <small class="text-muted ms-2">— Gradient boosted trees on specialized feature sets</small>
                     </button>
                 </h2>
                 <div id="desc-xgboost" class="accordion-collapse collapse">
                     <div class="accordion-body small">
-                        <p>Same 81 features as the neural network but using decision tree ensembles. XGBoost uses level-wise growth; LightGBM uses leaf-wise growth. Both trained on ~6,184 historical games with recency weighting.</p>
+                        <p>Two gradient-boosted tree models with deliberately different views of the game: XGBoost uses 40 pitching/defense-focused features, LightGBM uses 35 batting/offense-focused features. Both trained on 6,000+ historical games with recency weighting.</p>
                     </div>
                 </div>
             </div>
@@ -460,7 +365,7 @@
                 </h2>
                 <div id="desc-ensemble" class="accordion-collapse collapse">
                     <div class="accordion-body small">
-                        <p>Weighted average of all model probabilities with auto-adjusting weights (exponential decay, half-life ~30 predictions). 3% minimum weight floor.</p>
+                        <p>Weighted average of all model probabilities with auto-adjusting weights (exponential decay, 21-day half-life). 3% minimum weight floor.</p>
                         <div class="alert alert-warning py-1 mb-0 small">
                             <strong>Superseded</strong> by Meta-Ensemble for win probability. Kept for comparison and fallback.
                         </div>
@@ -471,70 +376,16 @@
     </div>
 </div>
 
-{# ── Section 3: Totals Predictions ── #}
-<div class="row mt-4">
-    <div class="col-lg-5">
-        <div class="card">
-            <div class="card-header" style="background-color: #2563eb; color: white;">
-                <i class="bi bi-graph-up"></i> Runs Ensemble v2 (Totals)
-            </div>
-            <div class="card-body">
-                <p class="text-muted small mb-2">Poisson + Advanced blend with Negative Binomial O/U and game-context variance adjustment</p>
-                
-                {% if runs_weights %}
-                <div class="table-responsive">
-                    <table class="table table-sm mb-2">
-                        <tbody>
-                            {% for name, weight in runs_weights.items()|sort(attribute='1', reverse=true) %}
-                            <tr>
-                                <td><strong>{{ name }}</strong></td>
-                                <td class="text-center" style="width: 60px;">{{ (weight * 100)|round(0) }}%</td>
-                                <td style="width: 50%;">
-                                    <div class="progress" style="height: 14px;">
-                                        <div class="progress-bar" role="progressbar"
-                                             style="width: {{ weight * 100 }}%; background-color: #2563eb;">
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% else %}
-                <p class="text-muted">Runs ensemble weights not available</p>
-                {% endif %}
-
-                {% if totals_no_line and totals_no_line.total > 0 %}
-                <div class="border-top pt-2 mt-2">
-                    <small class="text-muted fw-bold">No-Line Games ({{ totals_no_line.total }}):</small>
-                    <div class="row text-center mt-1">
-                        <div class="col-4">
-                            <strong>{{ totals_no_line.mae }}</strong>
-                            <br><small class="text-muted">MAE</small>
-                        </div>
-                        <div class="col-4">
-                            <strong>{{ totals_no_line.avg_projected }}</strong>
-                            <br><small class="text-muted">Avg Proj</small>
-                        </div>
-                        <div class="col-4">
-                            <strong>{{ totals_no_line.avg_actual }}</strong>
-                            <br><small class="text-muted">Avg Actual</small>
-                        </div>
-                    </div>
-                </div>
-                {% endif %}
-            </div>
-        </div>
+{# ── Section 4: Totals O/U Accuracy ── #}
+<div class="card mt-4">
+    <div class="card-header">
+        <i class="bi bi-bullseye"></i> Totals O/U Accuracy
     </div>
-    
-    <div class="col-lg-7">
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-bullseye"></i> Totals O/U Accuracy
-            </div>
-            <div class="card-body">
-                {% if totals_overall and totals_overall.total > 0 %}
+    <div class="card-body">
+        <p class="text-muted small mb-2">Runs Ensemble v2 — Poisson + Advanced blend with Negative Binomial O/U and game-context variance adjustment</p>
+        {% if totals_overall and totals_overall.total > 0 %}
+        <div class="row">
+            <div class="col-md-4">
                 <div class="row mb-3">
                     <div class="col-4 text-center">
                         <h3 class="mb-0 {% if totals_overall.correct / (totals_overall.correct + totals_overall.incorrect) > 0.52 %}text-success{% else %}text-warning{% endif %}">
@@ -551,135 +402,72 @@
                         <small class="text-muted">Wrong</small>
                     </div>
                 </div>
-                
-                <div class="row">
-                    {% if totals_by_type %}
-                    <div class="col-md-6">
-                        <h6 class="mb-2">By Direction:</h6>
-                        {% for row in totals_by_type %}
-                        <div class="mb-1">
-                            <span class="badge {% if row.prediction == 'OVER' %}bg-success{% else %}bg-danger{% endif %}">
-                                {{ row.prediction }}
-                            </span>
-                            {{ row.correct }}/{{ row.total }}
-                            ({{ ((row.correct / row.total) * 100)|round(0) if row.total > 0 else 0 }}%)
-                        </div>
+            </div>
+            {% if totals_by_type %}
+            <div class="col-md-4">
+                <h6 class="mb-2">By Direction:</h6>
+                {% for row in totals_by_type %}
+                <div class="mb-1">
+                    <span class="badge {% if row.prediction == 'OVER' %}bg-success{% else %}bg-danger{% endif %}">
+                        {{ row.prediction }}
+                    </span>
+                    {{ row.correct }}/{{ row.total }}
+                    ({{ ((row.correct / row.total) * 100)|round(0) if row.total > 0 else 0 }}%)
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% if totals_by_edge %}
+            <div class="col-md-4">
+                <h6 class="mb-2">By Edge:</h6>
+                <table class="table table-sm table-borderless mb-0">
+                    <tbody>
+                        {% for row in totals_by_edge %}
+                        <tr>
+                            <td class="small">{{ row.edge_bucket }}</td>
+                            <td class="text-center small">{{ row.correct }}/{{ row.total }}</td>
+                            <td class="text-end">
+                                <span class="{% if row.total > 0 and row.correct / row.total > 0.55 %}text-success{% elif row.total > 0 and row.correct / row.total < 0.45 %}text-danger{% endif %}">
+                                    {{ ((row.correct / row.total) * 100)|round(0) if row.total > 0 else 0 }}%
+                                </span>
+                            </td>
+                        </tr>
                         {% endfor %}
-                    </div>
-                    {% endif %}
-                    
-                    {% if totals_by_edge %}
-                    <div class="col-md-6">
-                        <h6 class="mb-2">By Edge:</h6>
-                        <table class="table table-sm table-borderless mb-0">
-                            <tbody>
-                                {% for row in totals_by_edge %}
-                                <tr>
-                                    <td class="small">{{ row.edge_bucket }}</td>
-                                    <td class="text-center small">{{ row.correct }}/{{ row.total }}</td>
-                                    <td class="text-end">
-                                        <span class="{% if row.total > 0 and row.correct / row.total > 0.55 %}text-success{% elif row.total > 0 and row.correct / row.total < 0.45 %}text-danger{% endif %}">
-                                            {{ ((row.correct / row.total) * 100)|round(0) if row.total > 0 else 0 }}%
-                                        </span>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% endif %}
-                </div>
-                {% else %}
-                <div class="text-center py-4">
-                    <i class="bi bi-graph-up display-4 text-muted"></i>
-                    <p class="mt-2 text-muted">No totals predictions tracked yet</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-</div>
-
-{# ── Section 4: Totals MAE + O/U Split ── #}
-{% if totals_mae_by_model %}
-<div class="row">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header"><i class="bi bi-rulers"></i> MAE by Totals Model</div>
-            <div class="card-body p-0">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Model</th><th class="text-center">Games</th><th class="text-center">MAE</th><th class="text-center">7-Day</th><th class="text-center">Trend</th></tr></thead>
-                    <tbody>
-                    {% for row in totals_mae_by_model %}
-                    <tr>
-                        <td>{{ row.model_name }}</td>
-                        <td class="text-center">{{ row.n }}</td>
-                        <td class="text-center"><strong>{{ row.mae }}</strong></td>
-                        <td class="text-center">
-                            {% if row.model_name in totals_mae_weekly %}
-                            {{ totals_mae_weekly[row.model_name].mae }}
-                            {% else %}<span class="text-muted">—</span>{% endif %}
-                        </td>
-                        <td class="text-center">
-                            {% if row.model_name in totals_mae_weekly %}
-                                {% set delta = row.mae - totals_mae_weekly[row.model_name].mae %}
-                                {% if delta > 0.05 %}
-                                <span class="badge bg-success" title="Weekly better than all-time"><i class="bi bi-arrow-up"></i></span>
-                                {% elif delta < -0.05 %}
-                                <span class="badge bg-danger" title="Weekly worse than all-time"><i class="bi bi-arrow-down"></i></span>
-                                {% else %}
-                                <span class="badge bg-secondary">—</span>
-                                {% endif %}
-                            {% else %}<span class="text-muted">—</span>{% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
                     </tbody>
                 </table>
             </div>
+            {% endif %}
         </div>
-    </div>
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header"><i class="bi bi-arrow-down-up"></i> O/U Hit Rate by Model</div>
-            <div class="card-body p-0">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Model</th><th class="text-center">Direction</th><th class="text-center">Record</th><th class="text-center">Hit%</th><th class="text-center">7-Day</th></tr></thead>
-                    <tbody>
-                    {% for row in totals_ou_split %}
-                    <tr>
-                        <td>{{ row.model_name }}</td>
-                        <td class="text-center">
-                            <span class="badge {% if row.prediction == 'OVER' %}bg-success{% else %}bg-danger{% endif %} badge-sm">{{ row.prediction }}</span>
-                        </td>
-                        <td class="text-center">{{ row.correct }}/{{ row.total }}</td>
-                        <td class="text-center {% if row.hit_rate > 55 %}text-success{% elif row.hit_rate < 45 %}text-danger{% endif %}"><strong>{{ row.hit_rate }}%</strong></td>
-                        <td class="text-center">
-                            {% if row.model_name in totals_weekly_ou %}
-                            {{ totals_weekly_ou[row.model_name].hit_rate }}%
-                            {% else %}<span class="text-muted">—</span>{% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+        {% if totals_no_line and totals_no_line.total > 0 %}
+        <div class="border-top pt-2 mt-2">
+            <small class="text-muted">
+                <strong>No-line games ({{ totals_no_line.total }}):</strong>
+                projection off by <strong>{{ totals_no_line.mae }}</strong> runs on average
+                (avg projected {{ totals_no_line.avg_projected }}, avg actual {{ totals_no_line.avg_actual }}).
+            </small>
         </div>
+        {% endif %}
+        {% else %}
+        <div class="text-center py-4">
+            <i class="bi bi-graph-up display-4 text-muted"></i>
+            <p class="mt-2 text-muted">No totals predictions tracked yet</p>
+        </div>
+        {% endif %}
     </div>
 </div>
-{% endif %}
 
-{# ── Section 5: Recent Predictions ── #}
+{# ── Section 5: Sample Totals Predictions ── #}
 {% if recent_totals %}
 <div class="card mt-4">
     <div class="card-header">
-        <i class="bi bi-journal-text"></i> Recent Totals Predictions
+        <i class="bi bi-journal-text"></i> Sample Totals Predictions (2026 season)
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-hover table-sm mb-0">
                 <thead>
                     <tr>
+                        <th>Date</th>
                         <th>Matchup</th>
                         <th class="text-center">Line</th>
                         <th class="text-center">Projection</th>
@@ -691,6 +479,7 @@
                 <tbody>
                     {% for pred in recent_totals %}
                     <tr>
+                        <td><small>{{ pred.date }}</small></td>
                         <td>{{ pred.away_name }} @ {{ pred.home_name }}</td>
                         <td class="text-center">{{ pred.over_under_line }}</td>
                         <td class="text-center">{{ pred.projected_total|round(1) }}</td>
@@ -717,64 +506,125 @@
     </div>
 </div>
 {% endif %}
-
-{% if prediction_log %}
-<div class="card mt-4">
-    <div class="card-header">
-        <i class="bi bi-journal-text"></i> Recent Win Predictions
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover table-sm mb-0">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th>Matchup</th>
-                        <th class="text-center">Prediction</th>
-                        <th class="text-center">Actual</th>
-                        <th class="text-center">Result</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for pred in prediction_log[:20] %}
-                    <tr>
-                        <td><small>{{ pred.predicted_at[:10] if pred.predicted_at else '—' }}</small></td>
-                        <td>
-                            {{ pred.away_team_name or 'Away' }} @ {{ pred.home_team_name or 'Home' }}
-                        </td>
-                        <td class="text-center">
-                            {% if pred.home_win_prob %}
-                            {{ (pred.home_win_prob * 100)|round(1) }}% home
-                            {% else %}—{% endif %}
-                        </td>
-                        <td class="text-center">
-                            {% if pred.status == 'final' %}
-                            {{ pred.away_score or 0 }} - {{ pred.home_score or 0 }}
-                            {% else %}
-                            <span class="badge bg-secondary">{{ pred.status or 'pending' }}</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-center">
-                            {% if pred.moneyline_correct == 1 %}
-                            <span class="badge bg-success">✓</span>
-                            {% elif pred.moneyline_correct == 0 %}
-                            <span class="badge bg-danger">✗</span>
-                            {% else %}
-                            <span class="text-muted">—</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
-{% endif %}
 {% endblock %}
 
 {% block extra_js %}
+{% if chart_dates %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
-// Page-specific JS placeholder
+const chartDates = {{ chart_dates|tojson }};
+const baselinePct = {{ baseline.pct|tojson }};
+const SERIES = [
+    {% for name, data in rolling_series.items() %}
+    { key: {{ name|tojson }}, label: {{ name|model_name|tojson }}, data: {{ data|tojson }} },
+    {% endfor %}
+];
+
+// Categorical palette (CVD-validated), light + dark steps per series key
+const SERIES_COLORS = {
+    meta_ensemble: { light: '#2a78d6', dark: '#3987e5' },
+    pear:          { light: '#eb6834', dark: '#d95926' },
+    elo:           { light: '#1baf7a', dark: '#199e70' },
+    upset:         { light: '#eda100', dark: '#c98500' }
+};
+
+function isDark() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+}
+
+function themeColors() {
+    const dark = isDark();
+    return {
+        mode: dark ? 'dark' : 'light',
+        tick: dark ? '#c3c2b7' : '#52514e',
+        grid: dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)',
+        ref: dark ? '#9a9990' : '#6c757d'
+    };
+}
+
+function buildDatasets() {
+    const t = themeColors();
+    const datasets = SERIES.map(s => ({
+        label: s.label,
+        data: s.data,
+        borderColor: (SERIES_COLORS[s.key] || {})[t.mode] || '#777',
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        spanGaps: true,
+        tension: 0.3
+    }));
+    // Reference lines: home baseline + coin flip (dashed, recessive)
+    datasets.push({
+        label: 'Always pick home (' + baselinePct + '%)',
+        data: chartDates.map(() => baselinePct),
+        borderColor: t.ref,
+        backgroundColor: 'transparent',
+        borderWidth: 1.5,
+        borderDash: [6, 4],
+        pointRadius: 0,
+        pointHoverRadius: 0
+    });
+    datasets.push({
+        label: 'Coin flip (50%)',
+        data: chartDates.map(() => 50),
+        borderColor: t.ref,
+        backgroundColor: 'transparent',
+        borderWidth: 1,
+        borderDash: [2, 4],
+        pointRadius: 0,
+        pointHoverRadius: 0
+    });
+    return datasets;
+}
+
+const t0 = themeColors();
+const rollingChart = new Chart(document.getElementById('rollingChart'), {
+    type: 'line',
+    data: { labels: chartDates, datasets: buildDatasets() },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+            legend: { position: 'bottom', labels: { usePointStyle: true, color: t0.tick } },
+            tooltip: {
+                filter: ctx => ctx.datasetIndex < SERIES.length,
+                callbacks: {
+                    label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + '%'
+                }
+            }
+        },
+        scales: {
+            x: {
+                type: 'category',
+                ticks: { color: t0.tick, maxTicksLimit: 12 },
+                grid: { color: t0.grid }
+            },
+            y: {
+                suggestedMin: 40,
+                suggestedMax: 75,
+                title: { display: true, text: '7-Day Rolling Accuracy', color: t0.tick },
+                ticks: { color: t0.tick, callback: v => v + '%' },
+                grid: { color: t0.grid }
+            }
+        }
+    }
+});
+
+// Re-style the chart when the site theme toggle flips data-theme
+new MutationObserver(() => {
+    const t = themeColors();
+    rollingChart.data.datasets = buildDatasets();
+    rollingChart.options.plugins.legend.labels.color = t.tick;
+    rollingChart.options.scales.x.ticks.color = t.tick;
+    rollingChart.options.scales.x.grid.color = t.grid;
+    rollingChart.options.scales.y.ticks.color = t.tick;
+    rollingChart.options.scales.y.title.color = t.tick;
+    rollingChart.options.scales.y.grid.color = t.grid;
+    rollingChart.update();
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 </script>
+{% endif %}
 {% endblock %}

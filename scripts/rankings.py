@@ -43,6 +43,13 @@ def set_rankings(rankings_list, poll="d1baseball", week=None):
     init_rankings_table()
     date = datetime.now().strftime('%Y-%m-%d')
     
+    # Clear all current ranks first so dropped teams don't linger
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("UPDATE teams SET current_rank = NULL WHERE current_rank IS NOT NULL")
+    conn.commit()
+    conn.close()
+    
     print(f"\n📊 Setting {poll} Top 25 (Week {week or 'Preseason'}):")
     print("-" * 40)
     

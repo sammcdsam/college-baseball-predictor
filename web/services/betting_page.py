@@ -8,8 +8,7 @@ base_dir = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(base_dir))
 sys.path.insert(0, str(base_dir / "scripts"))
 
-from config import model_config as cfg
-# analyze_games no longer called live — risk engine reads from tracked_bets
+from scripts.database import get_connection
 
 from web.helpers import get_all_conferences, get_betting_games
 from web.bet_quality import (
@@ -56,62 +55,12 @@ def build_betting_page_context(conference=''):
     conferences = get_all_conferences()
     games = get_betting_games()
 
-    # Risk engine preview — read from locked-in risk_engine_bets (snapshotted in morning pipeline)
-    risk_preview = None
-    risk_engine = {
-        'mode': getattr(cfg, 'BET_RISK_ENGINE_MODE', 'fixed'),
-        'bankroll': getattr(cfg, 'BET_RISK_BANKROLL', 5000.0),
-        'kelly_fraction': getattr(cfg, 'BET_RISK_KELLY_FRACTION', 0.25),
-        'min_stake': getattr(cfg, 'BET_RISK_MIN_STAKE', 25.0),
-        'max_stake': getattr(cfg, 'BET_RISK_MAX_STAKE', 250.0),
-    }
-    try:
-        _risk_conn = get_connection()
-        _risk_rows = _risk_conn.execute(
-            "SELECT reb.*, g.status, g.winner_id "
-            "FROM risk_engine_bets reb "
-            "LEFT JOIN games g ON reb.game_id = g.id "
-            "WHERE reb.date = ? ORDER BY reb.edge DESC",
-            (today_str,)
-        ).fetchall()
-        _risk_bets = []
-        for r in _risk_rows:
-            r = dict(r)
-            _risk_bets.append({
-                'type': r.get('type', 'ML'),
-                'game_id': r['game_id'],
-                'date': r['date'],
-                'pick_team': r.get('pick_team_name', ''),
-                'opponent': r.get('opponent_name', ''),
-                'pick_side': r.get('pick_side', ''),
-                'moneyline': r.get('moneyline'),
-                'model_prob': r.get('model_prob'),
-                'edge': r.get('edge', 0),
-                'stake': r.get('stake', 100),
-                'risk_mode': r.get('risk_mode', 'fixed'),
-                'risk_score': r.get('risk_score'),
-                'kelly_fraction': r.get('kelly_fraction'),
-                'won': r.get('won'),
-                'profit': r.get('profit'),
-                'status': r.get('status'),
-            })
-        risk_preview = {
-            'date': today_str,
-            'bets': _risk_bets[:8],
-            'rejections': 0,
-            'error': None,
-        }
-        _risk_conn.close()
-    except Exception as e:
-        risk_preview = {'date': None, 'bets': [], 'rejections': 0, 'error': str(e)}
-
     # === v2 THRESHOLDS ===
     ML_EDGE_FAVORITE = 8.0
     ML_EDGE_UNDERDOG = 15.0
     UNDERDOG_DISCOUNT = 0.5
     CONSENSUS_BONUS_PER_MODEL = 1.0
     TOTALS_EDGE_RUNS = 3.0
-    SPREADS_ENABLED = False
 
     def calc_adjusted_edge(raw_edge, ml, models_agree=5):
         adj = raw_edge
@@ -174,8 +123,7 @@ def build_betting_page_context(conference=''):
 
     # === Load tracked bets from DB (source of truth for cards) ===
     # Cards should show exactly what the pipeline locked in, not re-derive.
-    from scripts.database import get_connection as _get_tracked_conn
-    _tc = _get_tracked_conn()
+    _tc = get_connection()
     _tc_cursor = _tc.cursor()
 
     # Build game lookup for enriching tracked bets with full game data
@@ -327,8 +275,7 @@ def build_betting_page_context(conference=''):
     # Load parlay from tracked_parlays (set once by morning pipeline).
     # Only fall back to dynamic generation if no stored parlay exists.
     import json as _json
-    from scripts.database import get_connection as _get_db
-    _parlay_conn = _get_db()
+    _parlay_conn = get_connection()
 
     def ml_to_decimal(ml):
         if ml > 0:
@@ -412,7 +359,7 @@ def build_betting_page_context(conference=''):
     _parlay_conn.close()
 
     # Enrich parlay legs with live scores
-    _score_conn = _get_db()
+    _score_conn = get_connection()
     _score_cur = _score_conn.cursor()
     parlay_legs_won = 0
     parlay_legs_lost = 0
@@ -508,53 +455,6 @@ def build_betting_page_context(conference=''):
     for g in best_totals:
         g['bet_result'] = _tag_total_result(g)
 
-    # Claude's Parlay (longshot, tracked — highest prob at +1500+)
-    longshot_parlay = None
-    longshot_record = {'wins': 0, 'losses': 0, 'total': 0}
-    try:
-        from scripts.database import get_connection as _get_ls_conn
-        _ls_conn = _get_ls_conn()
-
-        # Today's longshot
-        stored_ls = _ls_conn.execute(
-            "SELECT legs_json, american_odds, decimal_odds, model_prob, payout, bet_amount "
-            "FROM tracked_longshot_parlays WHERE date = ?",
-            (today_str,)
-        ).fetchone()
-
-        if stored_ls:
-            import json as _ls_json
-            ls = dict(stored_ls)
-            longshot_parlay = {
-                'legs': _ls_json.loads(ls['legs_json']),
-                'num_legs': len(_ls_json.loads(ls['legs_json'])),
-                'american_odds': ls['american_odds'],
-                'decimal_odds': ls['decimal_odds'],
-                'model_prob': ls['model_prob'],
-                'bet_amount': ls['bet_amount'],
-                'payout': ls['payout'],
-            }
-        else:
-            # Generate dynamically if not yet recorded
-            from scripts.betting.record import build_longshot_parlay
-            longshot_parlay = build_longshot_parlay(today_str)
-
-        # W/L record
-        record = _ls_conn.execute(
-            "SELECT COUNT(*) as total, SUM(CASE WHEN won=1 THEN 1 ELSE 0 END) as wins, "
-            "SUM(CASE WHEN won=0 THEN 1 ELSE 0 END) as losses "
-            "FROM tracked_longshot_parlays WHERE won IS NOT NULL"
-        ).fetchone()
-        if record:
-            longshot_record = {
-                'wins': record['wins'] or 0,
-                'losses': record['losses'] or 0,
-                'total': record['total'] or 0,
-            }
-        _ls_conn.close()
-    except Exception:
-        pass
-
     return {
         'games': games_with_edge,
         'confident_bets': confident_bets,
@@ -564,15 +464,9 @@ def build_betting_page_context(conference=''):
         'parlay_payout': parlay_payout_per_10,
         'parlay_prob': round(parlay_combined_prob * 100, 1),
         'parlay_calibrated_prob': round(parlay_calibrated_prob * 100, 1),
-        'longshot_parlay': longshot_parlay,
-        'longshot_record': longshot_record,
         'best_totals': best_totals,
         'conferences': conferences,
         'selected_conference': conference,
-        'risk_engine': risk_engine,
-        'risk_preview': risk_preview,
-        'show_experimental': True,
-        'spreads_enabled': SPREADS_ENABLED,
         'v2_thresholds': {
             'ml_favorite': ML_EDGE_FAVORITE,
             'ml_underdog': ML_EDGE_UNDERDOG,

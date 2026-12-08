@@ -249,20 +249,18 @@ html[data-theme='dark'] .betting-loading-overlay {
     </div>
 </div>
 
+{% if games %}
 <!-- Model Agreement Legend -->
 <div class="card mb-4">
     <div class="card-body py-2">
         <div class="d-flex flex-wrap gap-3 align-items-center">
             <strong class="me-2"><i class="bi bi-info-circle"></i> Model Signals:</strong>
-            <span><span class="badge bg-primary">X/12</span> Models agreeing on pick (12 active models)</span>
-            <span><span class="badge bg-success">AGREE</span> Both NN &amp; Ensemble agree with &gt;60% confidence</span>
-            <span><span class="badge bg-danger">SPLIT</span> Models disagree on the winner</span>
-            <span><span class="badge bg-success">Heavy Favorite</span> Pick-side model probability ≥ 70%</span>
-            <span><span class="badge bg-primary">Moderate Edge</span> Pick-side model probability 60-69%</span>
-            <span><span class="badge bg-secondary">Coin Flip</span> Pick-side model probability &lt; 60%</span>
+            <span><span class="badge bg-primary">X/12</span> Models agreeing on the pick (12 models vote)</span>
+            <span><span class="badge bg-success">Heavy Favorite</span> ≥70% &middot; <span class="badge bg-primary">Moderate Edge</span> 60&ndash;69% &middot; <span class="badge bg-secondary">Coin Flip</span> &lt;60% pick-side probability</span>
         </div>
     </div>
 </div>
+{% endif %}
 
 <!-- Top Movers -->
 {% if top_movers and top_movers|length > 0 %}
@@ -433,6 +431,95 @@ html[data-theme='dark'] .betting-loading-overlay {
         <div style="text-align:center;margin-top:14px;font-size:11px;color:#475569;">baseball.mcdevitt.page</div>
     </div>
 </div>
+
+<script>
+let _html2canvasLoader = null;
+
+function loadHtml2Canvas() {
+    if (window.html2canvas) return Promise.resolve(window.html2canvas);
+    if (_html2canvasLoader) return _html2canvasLoader;
+
+    _html2canvasLoader = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+        script.async = true;
+        script.onload = () => resolve(window.html2canvas);
+        script.onerror = () => reject(new Error('Failed to load html2canvas'));
+        document.head.appendChild(script);
+    });
+    return _html2canvasLoader;
+}
+
+async function shareParlay() {
+    const card = document.getElementById('parlayShareCard');
+    if (!card) return;
+    const btn = document.querySelector('[onclick="shareParlay()"]');
+    const origHtml = btn ? btn.innerHTML : '';
+
+    // Temporarily make visible for rendering
+    card.style.position = 'fixed';
+    card.style.left = '0';
+    card.style.top = '0';
+    card.style.zIndex = '-1';
+    card.style.opacity = '1';
+
+    try {
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Preparing...';
+        }
+
+        const html2canvas = await loadHtml2Canvas();
+        const canvas = await html2canvas(card.firstElementChild, {
+            backgroundColor: null,
+            scale: 2,
+            useCORS: true,
+            logging: false,
+        });
+
+        // Hide again
+        card.style.position = 'absolute';
+        card.style.left = '-9999px';
+
+        // Try native share (mobile), fallback to download
+        canvas.toBlob(async (blob) => {
+            const file = new File([blob], 'parlay-of-the-day.png', { type: 'image/png' });
+
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                try {
+                    await navigator.share({
+                        files: [file],
+                        title: '4-Leg Parlay of the Day',
+                        text: 'Check out today\'s parlay pick! ⚾'
+                    });
+                    return;
+                } catch (e) {
+                    if (e.name === 'AbortError') return;
+                }
+            }
+
+            // Desktop: download. Mobile already handled above via navigator.share.
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'parlay-of-the-day.png';
+            a.click();
+            URL.revokeObjectURL(url);
+            if (btn) {
+                btn.innerHTML = '<i class="bi bi-download"></i> Downloaded!';
+                setTimeout(() => btn.innerHTML = origHtml, 2000);
+            }
+        }, 'image/png');
+    } catch (e) {
+        card.style.position = 'absolute';
+        card.style.left = '-9999px';
+        console.error('Share failed:', e);
+        alert('Failed to generate image');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+</script>
 {% endif %}
 
 {% if ev_bets %}
@@ -653,65 +740,7 @@ html[data-theme='dark'] .betting-loading-overlay {
 </div>
 {% endif %}
 
-{% if longshot_parlay %}
-<!-- Claude's Parlay -->
-<div class="card mb-4" style="border-color: #f59e0b;">
-    <div class="card-header" style="background: linear-gradient(135deg, #f59e0b, #ef4444); color: white;">
-        <div class="d-flex justify-content-between align-items-center">
-            <span><i class="bi bi-robot"></i> Claude's Parlay</span>
-            <span>
-                <span class="badge bg-dark">{{ longshot_parlay.num_legs }} Legs</span>
-                <span class="badge" style="background:#ef4444;">+{{ longshot_parlay.american_odds }}</span>
-                {% if longshot_record.total > 0 %}
-                <span class="badge bg-dark">{{ longshot_record.wins }}-{{ longshot_record.losses }}</span>
-                {% endif %}
-            </span>
-        </div>
-    </div>
-    <div class="card-body">
-        <div class="row mb-3">
-            <div class="col text-center">
-                <small class="text-muted d-block">${{ longshot_parlay.bet_amount }} wins</small>
-                <span class="h4 text-warning">${{ longshot_parlay.payout }}</span>
-            </div>
-            <div class="col text-center">
-                <small class="text-muted d-block">Model Prob</small>
-                <span class="h4">{{ (longshot_parlay.model_prob * 100)|round(1) }}%</span>
-            </div>
-            {% if longshot_record.total > 0 %}
-            <div class="col text-center">
-                <small class="text-muted d-block">Record</small>
-                <span class="h4">{{ longshot_record.wins }}-{{ longshot_record.losses }}</span>
-            </div>
-            {% endif %}
-        </div>
-        <div class="row">
-            {% for leg in longshot_parlay.legs %}
-            <div class="col-md-4 mb-2">
-                <div class="card h-100 {% if leg.is_dog %}border-warning{% else %}border-secondary{% endif %}" style="font-size:0.85rem; cursor:pointer;" onclick="window.location='/game/{{ leg.game_id }}'">
-                    <div class="card-body py-2 px-3">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <span class="badge {% if leg.is_dog %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
-                                {% if leg.is_dog %}🐕 DOG{% else %}FAV{% endif %}
-                            </span>
-                            <span class="fw-bold {% if leg.odds > 0 %}text-warning{% endif %}">
-                                {{ '+' if leg.odds > 0 else '' }}{{ leg.odds }}
-                            </span>
-                        </div>
-                        <strong>{{ leg.pick }}</strong>
-                        <small class="text-muted d-block">{{ leg.matchup }}</small>
-                        <small>{{ ((leg.prob or leg.model_prob or 0) * 100)|round(0) }}% model prob {% if (leg.edge or 0) > 0 %}| +{{ leg.edge }}% edge{% endif %}</small>
-                        {% if leg.reasoning %}<small class="text-muted d-block mt-1"><i>{{ leg.reasoning }}</i></small>{% endif %}
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-        <small class="text-muted"><i class="bi bi-robot"></i> AI-optimized: highest model probability at +1500 or better. $5 fun bet, W/L tracked.</small>
-    </div>
-</div>
-{% endif %}
-
+{% if games %}
 <!-- All Games Table -->
 <div class="card">
     <div class="card-header">
@@ -728,7 +757,6 @@ html[data-theme='dark'] .betting-loading-overlay {
         </div>
     </div>
     <div class="card-body p-0">
-        {% if games %}
         <div class="table-responsive">
             <table class="table table-hover mb-0" id="allGamesTable">
                 <thead>
@@ -863,46 +891,24 @@ html[data-theme='dark'] .betting-loading-overlay {
                 </tbody>
             </table>
         </div>
-        {% else %}
-        <div class="text-center py-5">
-            <i class="bi bi-inbox display-4 text-muted"></i>
-            <p class="mt-3 text-muted">No betting lines available</p>
-        </div>
-        {% endif %}
     </div>
 </div>
 
-<!-- Info Cards -->
-<div class="row mt-4">
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-body">
-                <h6><i class="bi bi-people text-primary"></i> Model Consensus (Best Bets)</h6>
-                <p class="small text-muted mb-0">
-                    Runs all 10 models and picks games where <strong>7+ agree</strong>. Sorted by confidence = agreement% × avg probability. Highest conviction picks.
-                </p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-body">
-                <h6><i class="bi bi-lightning-charge text-success"></i> Highest EV (Edge Over DK)</h6>
-                <p class="small text-muted mb-0">
-                    Edge = Model probability - DK implied probability. <strong>5%+ edge</strong> means our primary model (meta-ensemble, fallback legacy ensemble) sees more value than the line suggests.
-                </p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-body">
-                <h6><i class="bi bi-exclamation-triangle text-warning"></i> Disclaimer</h6>
-                <p class="small text-muted mb-0">For entertainment purposes only. Gamble responsibly.</p>
-            </div>
+<p class="text-muted small mt-4 mb-0"><i class="bi bi-exclamation-triangle"></i> For entertainment purposes only. Gamble responsibly.</p>
+{% else %}
+<!-- Offseason empty state -->
+<div class="card">
+    <div class="card-body text-center py-5">
+        <i class="bi bi-calendar-x display-1 text-muted"></i>
+        <h4 class="mt-3">Season ended May 29 &mdash; the betting board returns February 2027</h4>
+        <p class="text-muted mb-4">In the meantime, check how the season's picks played out or browse the final rankings.</p>
+        <div class="d-flex justify-content-center gap-2 flex-wrap">
+            <a href="/tracker" class="btn btn-outline-primary"><i class="bi bi-graph-up-arrow"></i> Season P&amp;L Tracker</a>
+            <a href="/rankings" class="btn btn-outline-secondary"><i class="bi bi-trophy"></i> Rankings</a>
         </div>
     </div>
 </div>
+{% endif %}
 
 <script>
 function showBettingLoading(message) {
@@ -985,94 +991,6 @@ window.addEventListener('pageshow', function() {
         overlay.setAttribute('aria-hidden', 'true');
     }
 });
-</script>
-<script>
-let _html2canvasLoader = null;
-
-function loadHtml2Canvas() {
-    if (window.html2canvas) return Promise.resolve(window.html2canvas);
-    if (_html2canvasLoader) return _html2canvasLoader;
-
-    _html2canvasLoader = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-        script.async = true;
-        script.onload = () => resolve(window.html2canvas);
-        script.onerror = () => reject(new Error('Failed to load html2canvas'));
-        document.head.appendChild(script);
-    });
-    return _html2canvasLoader;
-}
-
-async function shareParlay() {
-    const card = document.getElementById('parlayShareCard');
-    if (!card) return;
-    const btn = document.querySelector('[onclick="shareParlay()"]');
-    const origHtml = btn ? btn.innerHTML : '';
-    
-    // Temporarily make visible for rendering
-    card.style.position = 'fixed';
-    card.style.left = '0';
-    card.style.top = '0';
-    card.style.zIndex = '-1';
-    card.style.opacity = '1';
-    
-    try {
-        if (btn) {
-            btn.disabled = true;
-            btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Preparing...';
-        }
-
-        const html2canvas = await loadHtml2Canvas();
-        const canvas = await html2canvas(card.firstElementChild, {
-            backgroundColor: null,
-            scale: 2,
-            useCORS: true,
-            logging: false,
-        });
-        
-        // Hide again
-        card.style.position = 'absolute';
-        card.style.left = '-9999px';
-        
-        // Try native share (mobile), fallback to download
-        canvas.toBlob(async (blob) => {
-            const file = new File([blob], 'parlay-of-the-day.png', { type: 'image/png' });
-            
-            if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                try {
-                    await navigator.share({
-                        files: [file],
-                        title: '4-Leg Parlay of the Day',
-                        text: 'Check out today\'s parlay pick! ⚾'
-                    });
-                    return;
-                } catch (e) {
-                    if (e.name === 'AbortError') return;
-                }
-            }
-            
-            // Desktop: download. Mobile already handled above via navigator.share.
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'parlay-of-the-day.png';
-            a.click();
-            URL.revokeObjectURL(url);
-            if (btn) {
-                btn.innerHTML = '<i class="bi bi-download"></i> Downloaded!';
-                setTimeout(() => btn.innerHTML = origHtml, 2000);
-            }
-        }, 'image/png');
-    } catch (e) {
-        card.style.position = 'absolute';
-        card.style.left = '-9999px';
-        console.error('Share failed:', e);
-        alert('Failed to generate image');
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
 </script>
 <script src="/static/js/betting-links.js"></script>
 {% endblock %}

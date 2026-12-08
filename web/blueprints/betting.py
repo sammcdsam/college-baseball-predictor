@@ -26,7 +26,6 @@ betting_bp = Blueprint('betting', __name__)
 def betting():
     """Betting analysis page - v2 logic with adjusted edges"""
     conference = request.args.get('conference', '')
-    _view = request.args.get('view', '')
     ctx = build_betting_page_context(conference=conference)
 
     # Top movers: games with biggest ML movement today (>1pp)
@@ -403,12 +402,6 @@ def tracker():
         else:
             ml_bucket_stats.append({'label': label, 'count': 0, 'wins': 0, 'win_rate': 0, 'pl': 0, 'roi': 0})
 
-    # Recommendation based on data
-    underdog_bucket = ml_bucket_stats[2] if len(ml_bucket_stats) > 2 else None
-    bet_recommendation = None
-    if underdog_bucket and underdog_bucket['count'] >= 3 and underdog_bucket['win_rate'] < 40:
-        bet_recommendation = f"⚠️ Underdog bets: {underdog_bucket['wins']}W-{underdog_bucket['count'] - underdog_bucket['wins']}L ({underdog_bucket['win_rate']}%), ${underdog_bucket['pl']:+.0f}. New filters now skip all underdogs."
-
     # --- CLAUDE'S PARLAYS (longshot) ---
     conn3 = get_connection()
     c3 = conn3.cursor()
@@ -468,7 +461,6 @@ def tracker():
                           totals_running_pl=totals_running_pl,
                           bucket_stats=bucket_stats,
                           ml_bucket_stats=ml_bucket_stats,
-                          bet_recommendation=bet_recommendation,
                           parlay_bets=parlay_bets,
                           pending_parlays=pending_parlays,
                           parlay_stats=parlay_stats,

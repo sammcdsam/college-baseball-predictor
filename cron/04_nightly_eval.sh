@@ -61,4 +61,7 @@ python3 scripts/integrity_guard.py >> "$LOG" 2>&1
 echo "--- Doubleheader Suffix Audit ---" >> "$LOG"
 python3 scripts/doubleheader_suffix_audit.py >> "$LOG" 2>&1 || true
 
+echo "--- Log Cleanup ---" >> "$LOG"
+python3 scripts/cleanup_logs.py >> "$LOG" 2>&1 || true
+
 echo "=== Done $(date) ===" >> "$LOG"

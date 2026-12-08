@@ -286,6 +286,134 @@ def grade_parlays(conn, dry_run=False):
     return graded
 
 
+def _american_to_decimal(odds):
+    return 1 + (odds / 100 if odds > 0 else 100 / abs(odds))
+
+
+def _decimal_to_american(dec):
+    if dec >= 2:
+        return int(round((dec - 1) * 100))
+    return -int(round(100 / (dec - 1)))
+
+
+def grade_longshot_parlays(conn, dry_run=False):
+    """Grade tracked_longshot_parlays (Claude's Parlay).
+
+    Sportsbook parlay rules:
+    - Any lost leg settles the parlay as LOST, even if other legs are unresolved.
+    - Canceled/postponed legs are voided: the leg drops out and the payout is
+      recomputed from the surviving legs' odds. Postponed games only void once
+      the scheduled date is 3+ days past, in case a makeup updates the row.
+    - All legs voided → push (stake returned, $0 profit).
+    """
+    rows = conn.execute(
+        "SELECT id, date, legs_json, american_odds, bet_amount, payout, num_legs "
+        "FROM tracked_longshot_parlays WHERE won IS NULL"
+    ).fetchall()
+
+    today = datetime.now().strftime('%Y-%m-%d')
+    graded = 0
+    for r in rows:
+        legs = json.loads(r['legs_json'])
+        legs_won = 0
+        legs_lost = 0
+        pending = 0
+        leg_results = []
+        surviving_odds = []
+
+        for leg in legs:
+            game = find_game(conn, leg.get('game_id', ''))
+            status = game['status'] if game else None
+            game_date = leg.get('game_id', '')[:10]
+
+            if status in ('canceled', 'cancelled') or (
+                status == 'postponed' and game_date < today and
+                (datetime.strptime(today, '%Y-%m-%d') - datetime.strptime(game_date, '%Y-%m-%d')).days >= 3
+            ):
+                leg_results.append('void')
+                continue
+
+            if not game or status != 'final':
+                pending += 1
+                leg_results.append('pending')
+                continue
+
+            # Claude's Parlay legs have 'pick' (team name) and 'side' (home/away)
+            pick_team_id = None
+            side = leg.get('side', '')
+            if side == 'home':
+                pick_team_id = game['home_team_id']
+            elif side == 'away':
+                pick_team_id = game['away_team_id']
+            else:
+                pick_team_id = resolve_pick_team_id(conn, leg.get('pick', ''), game)
+
+            if not pick_team_id:
+                print(f"  ⚠️  Can't resolve pick '{leg.get('pick')}' for game {leg.get('game_id')}")
+                pending += 1
+                leg_results.append('unknown')
+                continue
+
+            won = game['winner_id'] == pick_team_id
+            if won:
+                legs_won += 1
+                leg_results.append('won')
+                if leg.get('odds') is not None:
+                    surviving_odds.append(leg['odds'])
+            else:
+                legs_lost += 1
+                leg_results.append('lost')
+
+        if legs_lost == 0 and pending > 0:
+            continue  # no decided loss and still-unsettled legs — try again later
+
+        new_payout = None
+        new_american = None
+        if legs_lost > 0:
+            parlay_won = False
+            profit = round(-r['bet_amount'], 2)
+        elif legs_won == 0:
+            # every leg voided — push, stake returned
+            parlay_won = True
+            new_payout = r['bet_amount']
+            new_american = 0
+            profit = 0.0
+        else:
+            parlay_won = True
+            if 'void' in leg_results and len(surviving_odds) == legs_won:
+                dec = 1.0
+                for o in surviving_odds:
+                    dec *= _american_to_decimal(o)
+                new_payout = round(r['bet_amount'] * dec, 2)
+                new_american = _decimal_to_american(dec)
+                profit = round(new_payout - r['bet_amount'], 2)
+            else:
+                profit = round(r['payout'] - r['bet_amount'], 2)
+
+        voided = leg_results.count('void')
+        result_str = f"{'WON' if parlay_won else 'LOST'} ({legs_won}/{len(legs)} legs"
+        result_str += f", {voided} void)" if voided else ")"
+        print(f"  Claude's Parlay ({r['date']}): {result_str} (${profit:+.2f})")
+        for leg, res in zip(legs, leg_results):
+            icon = {'won': '✅', 'lost': '❌', 'void': '⚪'}.get(res, '❓')
+            tag = '' if res in ('won', 'lost') else f' [{res}]'
+            print(f"    {icon} {leg.get('pick', '?')} ({leg.get('matchup', '')}){tag}")
+
+        if not dry_run:
+            conn.execute(
+                "UPDATE tracked_longshot_parlays SET won = ?, legs_won = ?, legs_lost = ?, graded_at = ? WHERE id = ?",
+                (1 if parlay_won else 0, legs_won, legs_lost, datetime.utcnow().isoformat(), r['id'])
+            )
+            if new_payout is not None:
+                conn.execute(
+                    "UPDATE tracked_longshot_parlays SET payout = ?, american_odds = ?, decimal_odds = ? WHERE id = ?",
+                    (new_payout, new_american, round(new_payout / r['bet_amount'], 4), r['id'])
+                )
+        graded += 1
+
+    return graded
+
+
 def main():
     dry_run = '--dry-run' in sys.argv
     if dry_run:
@@ -302,6 +430,9 @@ def main():
     print("\nGrading parlays...")
     par = grade_parlays(conn, dry_run)
 
+    print("\nGrading Claude's Parlays...")
+    lp = grade_longshot_parlays(conn, dry_run)
+
     print("\nGrading risk engine bets...")
     risk = grade_risk_engine_bets(conn, dry_run)
 
@@ -310,8 +441,8 @@ def main():
 
     conn.close()
 
-    total = ev + cons + par + risk
-    print(f"\nDone: {total} bets graded ({ev} EV, {cons} consensus, {par} parlays, {risk} risk engine)")
+    total = ev + cons + par + lp + risk
+    print(f"\nDone: {total} bets graded ({ev} EV, {cons} consensus, {par} parlays, {lp} longshot, {risk} risk engine)")
 
 
 if __name__ == '__main__':

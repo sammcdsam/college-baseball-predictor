@@ -18,11 +18,7 @@ sys.path.insert(0, str(base_dir / "scripts"))
 
 from database import get_connection, get_team_record, get_team_runs
 from models.compare_models import MODELS, normalize_team_id
-from web.helpers import (
-    get_all_teams, get_betting_games,
-    american_to_implied_prob, compute_model_agreement,
-    calculate_adjusted_edge, UNDERDOG_EDGE_DISCOUNT
-)
+from web.helpers import get_all_teams, get_betting_games
 from web.bet_quality import (
     passes_quality_gate, bet_quality_score, has_vegas_disagreement,
     vegas_implied_prob, MAX_PER_TYPE, get_meta_ensemble_prob
@@ -166,6 +162,8 @@ def api_predict():
 
     # Get predictions from all models
     for name, model in MODELS.items():
+        if name == 'meta_ensemble':
+            continue  # different interface — handled below
         try:
             pred = model.predict_game(home_id, away_id, neutral_site)
             results[name] = {
@@ -181,16 +179,53 @@ def api_predict():
             # Include momentum for ensemble
             if 'momentum' in pred:
                 results[name]['momentum'] = pred['momentum']
-            # Include component predictions and weights for ensemble
-            if 'component_predictions' in pred:
-                results[name]['component_predictions'] = pred['component_predictions']
-            if 'weights' in pred:
-                results[name]['weights'] = pred['weights']
             # Include model inputs for explainability
             if 'inputs' in pred:
                 results[name]['inputs'] = pred['inputs']
         except Exception as e:
             results[name] = {'error': str(e)}
+
+    # Meta-ensemble stacks stored component predictions for this matchup and
+    # has no predict_game()/runs projections. It ignores neutral_site (stored
+    # predictions reflect the actual game site). A result of exactly 0.5 is its
+    # "no data" fallback — omit the entry instead of showing a fake coin flip.
+    try:
+        meta_prob = MODELS['meta_ensemble'].predict(
+            home_team_id=home_id, away_team_id=away_id)
+        if meta_prob is not None and abs(meta_prob - 0.5) > 1e-9:
+            results['meta_ensemble'] = {
+                'home_win_prob': meta_prob,
+                'away_win_prob': 1 - meta_prob,
+                'projected_home_runs': None,
+                'projected_away_runs': None,
+                'projected_total': None
+            }
+    except Exception as e:
+        results['meta_ensemble'] = {'error': str(e)}
+
+    # Upset model is featured on the predict page but isn't in the MODELS
+    # registry (compare_models pipelines don't grade it), so special-case it
+    # like meta_ensemble above. It may return win probs only — guard the
+    # projected-run fields.
+    try:
+        from models.upset_model import UpsetModel
+        upset_pred = UpsetModel().predict_game(home_id, away_id, neutral_site)
+        proj_home = upset_pred.get('projected_home_runs')
+        proj_away = upset_pred.get('projected_away_runs')
+        proj_total = upset_pred.get('projected_total')
+        if proj_total is None and proj_home is not None and proj_away is not None:
+            proj_total = proj_home + proj_away
+        results['upset'] = {
+            'home_win_prob': upset_pred['home_win_probability'],
+            'away_win_prob': upset_pred['away_win_probability'],
+            'projected_home_runs': proj_home,
+            'projected_away_runs': proj_away,
+            'projected_total': proj_total
+        }
+        if 'inputs' in upset_pred:
+            results['upset']['inputs'] = upset_pred['inputs']
+    except Exception as e:
+        results['upset'] = {'error': str(e)}
 
     # Series prediction
     try:
@@ -199,38 +234,6 @@ def api_predict():
         results['series'] = series
     except:
         results['series'] = None
-
-    # Check for DK lines
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute('''
-        SELECT * FROM betting_lines 
-        WHERE home_team_id = ? AND away_team_id = ? AND book = 'draftkings'
-        ORDER BY captured_at DESC LIMIT 1
-    ''', (home_id, away_id))
-    line = c.fetchone()
-    conn.close()
-
-    if line:
-        line_dict = dict(line)
-        results['betting_line'] = {
-            'home_ml': line_dict['home_ml'],
-            'away_ml': line_dict['away_ml'],
-            'over_under': line_dict['over_under']
-        }
-
-        # EV analysis
-        if line_dict['home_ml'] and line_dict['away_ml']:
-            dk_home = american_to_implied_prob(line_dict['home_ml'])
-            dk_away = american_to_implied_prob(line_dict['away_ml'])
-            total = dk_home + dk_away
-
-            results['betting_line']['dk_home_prob'] = dk_home / total
-            results['betting_line']['dk_away_prob'] = dk_away / total
-
-            model_home = results['ensemble']['home_win_prob']
-            results['betting_line']['home_edge'] = (model_home - dk_home/total) * 100
-            results['betting_line']['away_edge'] = ((1-model_home) - dk_away/total) * 100
 
     # Add team context for explainability
     try:

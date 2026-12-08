@@ -7,7 +7,7 @@
     <h1 class="h3">
         <i class="bi bi-calculator"></i> Prediction Tool
     </h1>
-    <p class="text-muted">Compare predictions across all 8 models plus momentum-adjusted ensemble</p>
+    <p class="text-muted">Powered by our meta-ensemble — a stacked model that learns from our strongest individual models — shown alongside its top components for comparison</p>
 </div>
 
 <div class="row">
@@ -35,11 +35,6 @@
                         <input type="text" class="form-control form-control-sm mb-1" id="awaySearch" placeholder="Type to search..." autocomplete="off">
                         <select class="form-select" id="awayTeam" required>
                             <option value="">Select away team...</option>
-                            {% for team in teams %}
-                            <option value="{{ team.id }}" data-conf="{{ team.conference or '' }}" data-rank="{{ team.current_rank or '' }}">
-                                {% if team.current_rank %}#{{ team.current_rank }} {% endif %}{{ team.name }}
-                            </option>
-                            {% endfor %}
                         </select>
                     </div>
                     <div class="text-center my-2">
@@ -50,11 +45,6 @@
                         <input type="text" class="form-control form-control-sm mb-1" id="homeSearch" placeholder="Type to search..." autocomplete="off">
                         <select class="form-select" id="homeTeam" required>
                             <option value="">Select home team...</option>
-                            {% for team in teams %}
-                            <option value="{{ team.id }}" data-conf="{{ team.conference or '' }}" data-rank="{{ team.current_rank or '' }}">
-                                {% if team.current_rank %}#{{ team.current_rank }} {% endif %}{{ team.name }}
-                            </option>
-                            {% endfor %}
                         </select>
                     </div>
                     <div class="mb-3">
@@ -99,26 +89,23 @@
                     </div>
                     <hr>
                     <div class="row text-center">
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <small class="text-muted">Projected Total</small>
                             <div id="projectedTotal" class="h4 mb-0">—</div>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <small class="text-muted">Predicted Winner</small>
                             <div id="predictedWinner" class="h4 mb-0" style="color: var(--maroon);">—</div>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <small class="text-muted">Confidence</small>
                             <div id="confidence" class="h4 mb-0">—</div>
                         </div>
+                        <div class="col-md-3">
+                            <small class="text-muted">Best of 3 Series</small>
+                            <div id="seriesLine" class="h4 mb-0">—</div>
+                        </div>
                     </div>
-                </div>
-            </div>
-
-            <!-- Momentum Info -->
-            <div id="momentumInfo" class="card mb-3" style="display: none;">
-                <div class="card-body py-2">
-                    <!-- Filled by JS -->
                 </div>
             </div>
 
@@ -135,8 +122,6 @@
                                     <th>Model</th>
                                     <th class="text-center">Home Win %</th>
                                     <th class="text-center">Away Win %</th>
-                                    <th class="text-center">Home Runs</th>
-                                    <th class="text-center">Away Runs</th>
                                     <th class="text-center">Pick</th>
                                 </tr>
                             </thead>
@@ -157,7 +142,7 @@
                     <div id="keyFactorsList">
                         <!-- Filled by JS -->
                     </div>
-                    
+
                     <!-- Model Agreement -->
                     <div class="mt-3 pt-3 border-top">
                         <h6 class="mb-2"><i class="bi bi-bar-chart"></i> Model Agreement</h6>
@@ -165,14 +150,6 @@
                             <!-- Filled by JS -->
                         </div>
                         <small class="text-muted" id="modelAgreementText"></small>
-                    </div>
-                    
-                    <!-- Ensemble Weight Breakdown -->
-                    <div class="mt-3 pt-3 border-top">
-                        <h6 class="mb-2"><i class="bi bi-pie-chart"></i> Ensemble Weight Contributions</h6>
-                        <div id="weightBreakdown">
-                            <!-- Filled by JS -->
-                        </div>
                     </div>
                 </div>
             </div>
@@ -189,65 +166,6 @@
                             <thead><tr><th>Date</th><th class="text-center">Score</th><th>Winner</th></tr></thead>
                             <tbody id="h2hBody"></tbody>
                         </table>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Series Prediction -->
-            <div class="card">
-                <div class="card-header">
-                    <i class="bi bi-trophy"></i> Best of 3 Series
-                </div>
-                <div class="card-body">
-                    <div class="row text-center" id="seriesPrediction">
-                        <div class="col-5">
-                            <div class="h6 mb-1">Away Team</div>
-                            <div id="awaySeriesProb" class="h3">—</div>
-                        </div>
-                        <div class="col-2 d-flex align-items-center justify-content-center">
-                            <span class="text-muted">wins series</span>
-                        </div>
-                        <div class="col-5">
-                            <div class="h6 mb-1">Home Team</div>
-                            <div id="homeSeriesProb" class="h3">—</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Betting Analysis (if lines exist) -->
-            <div class="card" id="bettingAnalysis" style="display: none;">
-                <div class="card-header">
-                    <i class="bi bi-currency-dollar"></i> DraftKings Analysis
-                </div>
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <h6>Moneylines</h6>
-                            <div class="d-flex justify-content-between mb-2">
-                                <span>Home:</span>
-                                <span id="dkHomeMl" class="fw-bold">—</span>
-                            </div>
-                            <div class="d-flex justify-content-between">
-                                <span>Away:</span>
-                                <span id="dkAwayMl" class="fw-bold">—</span>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <h6>Value Analysis</h6>
-                            <div class="d-flex justify-content-between mb-2">
-                                <span>Home Edge:</span>
-                                <span id="homeEdge" class="fw-bold">—</span>
-                            </div>
-                            <div class="d-flex justify-content-between">
-                                <span>Away Edge:</span>
-                                <span id="awayEdge" class="fw-bold">—</span>
-                            </div>
-                        </div>
-                    </div>
-                    <hr>
-                    <div id="valuePick" class="text-center">
-                        <!-- Value recommendation -->
                     </div>
                 </div>
             </div>
@@ -272,29 +190,97 @@
 {% endblock %}
 
 {% block extra_js %}
+<script type="application/json" id="teamData">{{ team_options|tojson }}</script>
 <script>
+// Team list is rendered once as JSON (above) and both selects are built here.
+const _teamData = JSON.parse(document.getElementById('teamData').textContent);
+const _allTeamOptions = _teamData.map(t => ({
+    value: t.id,
+    text: (t.rank ? '#' + t.rank + ' ' : '') + t.name,
+    conf: t.conf || '',
+    rank: t.rank || ''
+}));
+const _placeholders = { awayTeam: 'Select away team...', homeTeam: 'Select home team...' };
+
+// Rebuild options instead of CSS hide (iOS Safari ignores display:none on <option>)
+function filterTeamDropdown(selectId, searchText, conference) {
+    const select = document.getElementById(selectId);
+    const currentValue = select.value;
+    const search = (searchText || '').toLowerCase();
+
+    const frag = document.createDocumentFragment();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = _placeholders[selectId];
+    frag.appendChild(placeholder);
+
+    let currentStillValid = false;
+    _allTeamOptions.forEach(opt => {
+        let show = true;
+        if (search && !opt.text.toLowerCase().includes(search)) show = false;
+        if (conference === '__ranked__' && !opt.rank) show = false;
+        else if (conference && conference !== '__ranked__' && opt.conf !== conference) show = false;
+
+        if (show) {
+            const o = document.createElement('option');
+            o.value = opt.value;
+            o.textContent = opt.text;
+            frag.appendChild(o);
+            if (opt.value === currentValue) currentStillValid = true;
+        }
+    });
+
+    select.innerHTML = '';
+    select.appendChild(frag);
+    // Restore selection if still visible, otherwise reset
+    select.value = currentStillValid ? currentValue : '';
+}
+
+function applyFilters() {
+    const conf = document.getElementById('conferenceFilter').value;
+    const awaySearch = document.getElementById('awaySearch').value;
+    const homeSearch = document.getElementById('homeSearch').value;
+    filterTeamDropdown('awayTeam', awaySearch, conf);
+    filterTeamDropdown('homeTeam', homeSearch, conf);
+}
+
+// Initial population of both selects from the JSON blob
+filterTeamDropdown('awayTeam', '', '');
+filterTeamDropdown('homeTeam', '', '');
+
+document.getElementById('conferenceFilter').addEventListener('change', applyFilters);
+document.getElementById('awaySearch').addEventListener('input', applyFilters);
+document.getElementById('homeSearch').addEventListener('input', applyFilters);
+
+// Pre-select team from URL parameter (after selects are populated)
+const urlParams = new URLSearchParams(window.location.search);
+const teamParam = urlParams.get('team');
+if (teamParam) {
+    document.getElementById('homeTeam').value = teamParam;
+}
+
 document.getElementById('predictForm').addEventListener('submit', async function(e) {
     e.preventDefault();
-    
+
     const homeTeam = document.getElementById('homeTeam').value;
     const awayTeam = document.getElementById('awayTeam').value;
     const neutralSite = document.getElementById('neutralSite').checked;
-    
+
     if (!homeTeam || !awayTeam) {
         alert('Please select both teams');
         return;
     }
-    
+
     if (homeTeam === awayTeam) {
         alert('Please select different teams');
         return;
     }
-    
+
     // Show loading
     document.getElementById('emptyState').style.display = 'none';
     document.getElementById('resultsContainer').style.display = 'none';
     document.getElementById('loadingState').style.display = 'block';
-    
+
     try {
         const response = await fetch('/api/predict', {
             method: 'POST',
@@ -305,20 +291,28 @@ document.getElementById('predictForm').addEventListener('submit', async function
                 neutral_site: neutralSite
             })
         });
-        
+
         const data = await response.json();
         displayResults(data, homeTeam, awayTeam);
-        
+
     } catch (error) {
         console.error('Prediction error:', error);
         alert('Error generating predictions. Please try again.');
         document.getElementById('emptyState').style.display = 'block';
     }
-    
+
     document.getElementById('loadingState').style.display = 'none';
 });
 
 const _mc = getComputedStyle(document.documentElement).getPropertyValue('--maroon').trim() || '#5D1725';
+
+// Featured models only (top cluster) — plus pythagorean/pitching when returned
+const modelOrder = ['meta_ensemble', 'pear', 'elo', 'upset', 'pythagorean', 'pitching'];
+const modelDisplay = {
+    {%- for m in ['meta_ensemble', 'pear', 'elo', 'upset', 'pythagorean', 'pitching'] %}
+    '{{ m }}': '{{ m|model_name }}'{{ ',' if not loop.last }}
+    {%- endfor %}
+};
 
 function displayResults(data, homeId, awayId) {
     // Get team names from dropdowns
@@ -326,107 +320,81 @@ function displayResults(data, homeId, awayId) {
     const awaySelect = document.getElementById('awayTeam');
     const homeName = homeSelect.options[homeSelect.selectedIndex].text.replace(/^#\d+\s+/, '');
     const awayName = awaySelect.options[awaySelect.selectedIndex].text.replace(/^#\d+\s+/, '');
-    
+
     // Ensemble results
     const ensemble = data.ensemble || {};
-    
+
     document.getElementById('homeTeamName').textContent = homeName;
     document.getElementById('awayTeamName').textContent = awayName;
-    
+
     const homeProb = ensemble.home_win_prob || 0.5;
     const awayProb = ensemble.away_win_prob || 0.5;
-    
+
     document.getElementById('homeWinProb').textContent = (homeProb * 100).toFixed(1) + '%';
     document.getElementById('awayWinProb').textContent = (awayProb * 100).toFixed(1) + '%';
-    
+
     // Color based on probability
     document.getElementById('homeWinProb').style.color = homeProb > 0.5 ? '#198754' : '#777';
     document.getElementById('awayWinProb').style.color = awayProb > 0.5 ? '#198754' : '#777';
-    
+
     document.getElementById('homeProjectedRuns').textContent = (ensemble.projected_home_runs || 0).toFixed(1) + ' runs';
     document.getElementById('awayProjectedRuns').textContent = (ensemble.projected_away_runs || 0).toFixed(1) + ' runs';
-    
+
     document.getElementById('projectedTotal').textContent = (ensemble.projected_total || 0).toFixed(1);
     document.getElementById('predictedWinner').textContent = homeProb > awayProb ? homeName : awayName;
-    
+
     const confidence = Math.abs(homeProb - 0.5) * 2 * 100;
     let confLabel = confidence > 30 ? 'High' : confidence > 15 ? 'Medium' : 'Low';
     document.getElementById('confidence').textContent = confLabel + ' (' + confidence.toFixed(0) + '%)';
-    
-    // Models table
+
+    // Best of 3 series (merged into the ensemble card as one stat line)
+    const seriesEl = document.getElementById('seriesLine');
+    if (data.series) {
+        const homeSeries = data.series.home_series_probability;
+        const awaySeries = data.series.away_series_probability;
+        const favSeriesName = homeSeries >= awaySeries ? homeName : awayName;
+        seriesEl.textContent = favSeriesName + ' ' + (Math.max(homeSeries, awaySeries) * 100).toFixed(0) + '%';
+    } else {
+        seriesEl.textContent = '—';
+    }
+
+    // Models table (featured models only)
     const tbody = document.getElementById('modelsTableBody');
     tbody.innerHTML = '';
-    
-    const modelOrder = ['ensemble', 'advanced', 'poisson', 'pitching', 'elo', 'log5', 'conference', 'prior', 'pythagorean'];
-    
-    // Display momentum info if available
-    const momentumDiv = document.getElementById('momentumInfo');
-    if (momentumDiv && ensemble.momentum) {
-        const mom = ensemble.momentum;
-        const homeStreakColor = mom.home_momentum > 0 ? '#198754' : mom.home_momentum < 0 ? '#dc3545' : '#777';
-        const awayStreakColor = mom.away_momentum > 0 ? '#198754' : mom.away_momentum < 0 ? '#dc3545' : '#777';
-        momentumDiv.innerHTML = `
-            <div class="d-flex justify-content-between align-items-center">
-                <div class="text-center">
-                    <span style="color: ${homeStreakColor}; font-weight: 600;">${mom.home_streak || 'N/A'}</span>
-                    <br><small class="text-muted">${homeName}</small>
-                </div>
-                <div class="text-center">
-                    <i class="bi bi-fire text-warning"></i> Momentum
-                    <br><small class="text-muted">${mom.adjustment > 0 ? '+' : ''}${(mom.adjustment * 100).toFixed(1)}% adj</small>
-                </div>
-                <div class="text-center">
-                    <span style="color: ${awayStreakColor}; font-weight: 600;">${mom.away_streak || 'N/A'}</span>
-                    <br><small class="text-muted">${awayName}</small>
-                </div>
-            </div>
-        `;
-        momentumDiv.style.display = 'block';
-    } else if (momentumDiv) {
-        momentumDiv.style.display = 'none';
-    }
-    
+
     for (const modelName of modelOrder) {
         const model = data[modelName];
         if (!model || model.error) continue;
-        
+
         const row = document.createElement('tr');
-        if (modelName === 'ensemble') {
+        if (modelName === 'meta_ensemble') {
             row.style.backgroundColor = 'rgba(93, 23, 37, 0.1)';
             row.style.fontWeight = 'bold';
         }
-        
+
         const pick = model.home_win_prob > 0.5 ? homeName : awayName;
         const pickColor = model.home_win_prob > 0.5 ? _mc : '#777';
-        
+
         row.innerHTML = `
-            <td>${modelName === 'ensemble' ? '★ ' : ''}${modelName}</td>
+            <td>${modelName === 'meta_ensemble' ? '★ ' : ''}${modelDisplay[modelName] || modelName}</td>
             <td class="text-center">${(model.home_win_prob * 100).toFixed(1)}%</td>
             <td class="text-center">${(model.away_win_prob * 100).toFixed(1)}%</td>
-            <td class="text-center">${model.projected_home_runs != null ? model.projected_home_runs.toFixed(1) : '-'}</td>
-            <td class="text-center">${model.projected_away_runs != null ? model.projected_away_runs.toFixed(1) : '-'}</td>
             <td class="text-center" style="color: ${pickColor}">${pick}</td>
         `;
         tbody.appendChild(row);
     }
-    
-    // Series prediction
-    if (data.series) {
-        document.getElementById('homeSeriesProb').textContent = (data.series.home_series_probability * 100).toFixed(1) + '%';
-        document.getElementById('awaySeriesProb').textContent = (data.series.away_series_probability * 100).toFixed(1) + '%';
-    }
-    
+
     // Key Factors (Explainability)
     buildKeyFactors(data, homeName, awayName);
-    
+
     // Head-to-Head History
     const h2h = data.h2h || [];
     const h2hCard = document.getElementById('h2hCard');
     if (h2h.length > 0) {
         h2hCard.style.display = 'block';
         let homeWins = 0, awayWins = 0;
-        const tbody = document.getElementById('h2hBody');
-        tbody.innerHTML = h2h.map(g => {
+        const h2hBody = document.getElementById('h2hBody');
+        h2hBody.innerHTML = h2h.map(g => {
             if (g.home_won) homeWins++; else awayWins++;
             const winner = g.home_won ? homeName : awayName;
             return `<tr><td>${g.date}</td><td class="text-center">${g.away_score}-${g.home_score}</td><td><strong>${winner}</strong></td></tr>`;
@@ -435,37 +403,7 @@ function displayResults(data, homeId, awayId) {
     } else {
         h2hCard.style.display = 'none';
     }
-    
-    // Betting analysis
-    if (data.betting_line) {
-        document.getElementById('bettingAnalysis').style.display = 'block';
-        
-        const bl = data.betting_line;
-        document.getElementById('dkHomeMl').textContent = bl.home_ml > 0 ? '+' + bl.home_ml : bl.home_ml;
-        document.getElementById('dkAwayMl').textContent = bl.away_ml > 0 ? '+' + bl.away_ml : bl.away_ml;
-        
-        const homeEdge = bl.home_edge || 0;
-        const awayEdge = bl.away_edge || 0;
-        
-        document.getElementById('homeEdge').textContent = (homeEdge > 0 ? '+' : '') + homeEdge.toFixed(1) + '%';
-        document.getElementById('homeEdge').style.color = homeEdge > 5 ? '#198754' : homeEdge < -5 ? '#dc3545' : '#777';
-        
-        document.getElementById('awayEdge').textContent = (awayEdge > 0 ? '+' : '') + awayEdge.toFixed(1) + '%';
-        document.getElementById('awayEdge').style.color = awayEdge > 5 ? '#198754' : awayEdge < -5 ? '#dc3545' : '#777';
-        
-        // Value pick recommendation
-        const valuePick = document.getElementById('valuePick');
-        if (homeEdge >= 5) {
-            valuePick.innerHTML = `<div class="alert alert-success mb-0"><strong>💰 Value Pick:</strong> ${homeName} (+${homeEdge.toFixed(1)}% edge)</div>`;
-        } else if (awayEdge >= 5) {
-            valuePick.innerHTML = `<div class="alert alert-success mb-0"><strong>💰 Value Pick:</strong> ${awayName} (+${awayEdge.toFixed(1)}% edge)</div>`;
-        } else {
-            valuePick.innerHTML = `<div class="alert alert-secondary mb-0">No significant edge found (±5%)</div>`;
-        }
-    } else {
-        document.getElementById('bettingAnalysis').style.display = 'none';
-    }
-    
+
     document.getElementById('resultsContainer').style.display = 'block';
 }
 
@@ -475,12 +413,12 @@ function buildKeyFactors(data, homeName, awayName) {
     const ctx = data.team_context || {};
     const homeCtx = ctx.home || {};
     const awayCtx = ctx.away || {};
-    
+
     const favHome = (ensemble.home_win_prob || 0.5) > 0.5;
     const favName = favHome ? homeName : awayName;
     const dogName = favHome ? awayName : homeName;
     const favProb = favHome ? ensemble.home_win_prob : ensemble.away_win_prob;
-    
+
     // 1. Record comparison
     if (homeCtx.record && awayCtx.record) {
         const homeWinPct = homeCtx.wins / Math.max(homeCtx.wins + homeCtx.losses, 1);
@@ -497,7 +435,7 @@ function buildKeyFactors(data, homeName, awayName) {
             });
         }
     }
-    
+
     // 2. Elo rating gap
     if (homeCtx.elo && awayCtx.elo) {
         const eloDiff = Math.abs(homeCtx.elo - awayCtx.elo);
@@ -510,7 +448,7 @@ function buildKeyFactors(data, homeName, awayName) {
             });
         }
     }
-    
+
     // 3. Ranking mismatch
     if (homeCtx.rank || awayCtx.rank) {
         if (homeCtx.rank && !awayCtx.rank) {
@@ -521,7 +459,7 @@ function buildKeyFactors(data, homeName, awayName) {
             factors.push({ icon: '🏆', label: 'Ranked Matchup', text: `#${homeCtx.rank} ${homeName} vs #${awayCtx.rank} ${awayName}`, impact: 'medium' });
         }
     }
-    
+
     // 4. Scoring differential
     if (homeCtx.runs_scored_avg && awayCtx.runs_scored_avg) {
         const homeNetRuns = homeCtx.runs_scored_avg - homeCtx.runs_allowed_avg;
@@ -537,7 +475,7 @@ function buildKeyFactors(data, homeName, awayName) {
             });
         }
     }
-    
+
     // 5. Momentum / streaks
     if (ensemble.momentum) {
         const mom = ensemble.momentum;
@@ -551,7 +489,7 @@ function buildKeyFactors(data, homeName, awayName) {
             });
         }
     }
-    
+
     // 6. Pitching matchup
     const pitching = data.pitching || {};
     if (pitching.inputs) {
@@ -571,7 +509,7 @@ function buildKeyFactors(data, homeName, awayName) {
             }
         }
     }
-    
+
     // 7. Advanced model SOS
     const adv = data.advanced || {};
     if (adv.inputs) {
@@ -585,14 +523,14 @@ function buildKeyFactors(data, homeName, awayName) {
             });
         }
     }
-    
+
     // 8. Confidence assessment
     if (favProb > 0.75) {
         factors.push({ icon: '🎯', label: 'High Confidence', text: `Models strongly favor ${favName} at ${(favProb*100).toFixed(1)}%`, impact: 'high' });
     } else if (favProb < 0.55) {
         factors.push({ icon: '⚖️', label: 'Toss-Up', text: `This is a close matchup — models only slightly favor ${favName}`, impact: 'low' });
     }
-    
+
     // Render factors
     const container = document.getElementById('keyFactorsList');
     if (factors.length === 0) {
@@ -613,9 +551,9 @@ function buildKeyFactors(data, homeName, awayName) {
             </div>
         `).join('');
     }
-    
-    // Model Agreement Bar
-    const modelNames = ['advanced', 'poisson', 'pitching', 'elo', 'log5', 'conference', 'prior', 'pythagorean'];
+
+    // Model Agreement Bar — counts the featured component models shown above
+    const modelNames = modelOrder.filter(m => m !== 'meta_ensemble');
     let homeVotes = 0, awayVotes = 0;
     for (const mn of modelNames) {
         if (data[mn] && !data[mn].error) {
@@ -626,7 +564,7 @@ function buildKeyFactors(data, homeName, awayName) {
     const totalVotes = homeVotes + awayVotes;
     const homePct = totalVotes > 0 ? (homeVotes / totalVotes * 100) : 50;
     const awayPct = 100 - homePct;
-    
+
     document.getElementById('modelAgreementBar').innerHTML = `
         <div class="d-flex" style="height: 24px; border-radius: 12px; overflow: hidden;">
             <div style="width: ${homePct}%; background: var(--maroon); display: flex; align-items: center; justify-content: center;">
@@ -637,115 +575,10 @@ function buildKeyFactors(data, homeName, awayName) {
             </div>
         </div>
     `;
-    document.getElementById('modelAgreementText').textContent = 
+    document.getElementById('modelAgreementText').textContent =
         homeVotes === totalVotes ? `All ${totalVotes} models pick ${homeName} — unanimous` :
         awayVotes === totalVotes ? `All ${totalVotes} models pick ${awayName} — unanimous` :
         `${Math.max(homeVotes, awayVotes)}/${totalVotes} models favor ${homeVotes > awayVotes ? homeName : awayName}`;
-    
-    // Ensemble Weight Contribution Chart
-    const ensembleData = data.ensemble || {};
-    const compPreds = ensembleData.component_predictions || {};
-    const weights = ensembleData.weights || {};
-    
-    const wbContainer = document.getElementById('weightBreakdown');
-    if (Object.keys(compPreds).length > 0) {
-        // Sort by weighted contribution (weight * distance from 0.5)
-        const contributions = Object.entries(compPreds).map(([name, cp]) => {
-            const w = cp.weight || weights[name] || 0;
-            const prob = cp.home_prob || 0.5;
-            const contribution = w * (prob - 0.5);
-            return { name, weight: w, prob, contribution: Math.abs(contribution), favorsHome: prob > 0.5 };
-        }).sort((a, b) => b.contribution - a.contribution);
-        
-        const maxWeight = Math.max(...contributions.map(c => c.weight));
-        
-        wbContainer.innerHTML = contributions.map(c => {
-            const barWidth = (c.weight / maxWeight * 100);
-            const color = c.favorsHome ? _mc : '#777';
-            const teamPick = c.favorsHome ? homeName : awayName;
-            return `
-                <div class="d-flex align-items-center mb-1" style="font-size: 0.85em;">
-                    <div style="width: 90px;" class="text-end me-2"><small>${c.name}</small></div>
-                    <div class="flex-grow-1 me-2">
-                        <div style="height: 16px; background: #f0f0f0; border-radius: 3px; overflow: hidden;">
-                            <div style="width: ${barWidth}%; height: 100%; background: ${color}; border-radius: 3px;"></div>
-                        </div>
-                    </div>
-                    <div style="width: 50px;"><small>${(c.weight*100).toFixed(1)}%</small></div>
-                    <div style="width: 55px;" class="text-end"><small style="color: ${color}">${(c.prob*100).toFixed(0)}%</small></div>
-                </div>
-            `;
-        }).join('');
-    } else {
-        wbContainer.innerHTML = '<small class="text-muted">Weight data unavailable</small>';
-    }
-}
-
-// Team filtering — rebuild options instead of CSS hide (iOS Safari ignores display:none on <option>)
-const _allTeamOptions = {};
-['awayTeam', 'homeTeam'].forEach(id => {
-    const select = document.getElementById(id);
-    _allTeamOptions[id] = [];
-    select.querySelectorAll('option').forEach(opt => {
-        _allTeamOptions[id].push({
-            value: opt.value,
-            text: opt.textContent,
-            conf: opt.dataset.conf || '',
-            rank: opt.dataset.rank || '',
-            html: opt.outerHTML
-        });
-    });
-});
-
-function filterTeamDropdown(selectId, searchText, conference) {
-    const select = document.getElementById(selectId);
-    const currentValue = select.value;
-    const search = searchText.toLowerCase();
-    const allOpts = _allTeamOptions[selectId];
-    
-    // Rebuild the select with only matching options
-    select.innerHTML = '';
-    let currentStillValid = false;
-    
-    allOpts.forEach(opt => {
-        // Always keep placeholder
-        if (!opt.value) {
-            select.insertAdjacentHTML('beforeend', opt.html);
-            return;
-        }
-        
-        let show = true;
-        if (search && !opt.text.toLowerCase().includes(search)) show = false;
-        if (conference === '__ranked__' && !opt.rank) show = false;
-        else if (conference && conference !== '__ranked__' && opt.conf !== conference) show = false;
-        
-        if (show) {
-            select.insertAdjacentHTML('beforeend', opt.html);
-            if (opt.value === currentValue) currentStillValid = true;
-        }
-    });
-    
-    // Restore selection if still visible, otherwise reset
-    select.value = currentStillValid ? currentValue : '';
-}
-
-function applyFilters() {
-    const conf = document.getElementById('conferenceFilter').value;
-    const awaySearch = document.getElementById('awaySearch').value;
-    const homeSearch = document.getElementById('homeSearch').value;
-    filterTeamDropdown('awayTeam', awaySearch, conf);
-    filterTeamDropdown('homeTeam', homeSearch, conf);
-}
-
-document.getElementById('conferenceFilter').addEventListener('change', applyFilters);
-document.getElementById('awaySearch').addEventListener('input', applyFilters);
-document.getElementById('homeSearch').addEventListener('input', applyFilters);
-
-// Pre-select team from URL parameter
-const urlParams = new URLSearchParams(window.location.search);
-const teamParam = urlParams.get('team');
-if (teamParam) {
-    document.getElementById('homeTeam').value = teamParam;
 }
 </script>
 {% endblock %}

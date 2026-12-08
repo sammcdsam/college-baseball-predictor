@@ -279,13 +279,23 @@ class ConferenceModel(BaseModel):
         
         c.execute('''
             SELECT 
-                COUNT(CASE WHEN winner_id = ? THEN 1 END) as wins,
-                COUNT(CASE WHEN winner_id != ? AND winner_id IS NOT NULL THEN 1 END) as losses
-            FROM games
-            WHERE (home_team_id = ? OR away_team_id = ?)
-            AND is_conference_game = 1
-            AND status = 'final'
-        ''', (team_id, team_id, team_id, team_id))
+                COUNT(CASE WHEN g.winner_id = ? THEN 1 END) as wins,
+                COUNT(CASE WHEN g.winner_id != ? AND g.winner_id IS NOT NULL THEN 1 END) as losses
+            FROM games g
+            LEFT JOIN teams h ON g.home_team_id = h.id
+            LEFT JOIN teams a ON g.away_team_id = a.id
+            LEFT JOIN teams t ON t.id = ?
+            WHERE (g.home_team_id = ? OR g.away_team_id = ?)
+            AND g.status = 'final'
+            AND (
+                g.is_conference_game = 1
+                OR (
+                    t.conference IS NOT NULL AND t.conference != ''
+                    AND h.conference = t.conference
+                    AND a.conference = t.conference
+                )
+            )
+        ''', (team_id, team_id, team_id, team_id, team_id))
         
         row = c.fetchone()
         conn.close()

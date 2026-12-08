@@ -251,7 +251,7 @@ def get_team_detail(team_id):
 
     c.execute('''
         SELECT t.*, e.rating as elo_rating,
-               r.sams_rpi, r.sams_rank, r.wp as rpi_wp, r.owp as rpi_owp, r.oowp as rpi_oowp,
+               r.sams_rpi, r.sams_rank,
                r.ncaa_rpi, r.ncaa_rank
         FROM teams t
         LEFT JOIN elo_ratings e ON t.id = e.team_id
@@ -314,29 +314,6 @@ def get_team_detail(team_id):
             'rating': 1500, 'game_date': first_date,
             'opponent_name': 'Start', 'rating_change': 0
         })
-
-    # Assumed lineup: top 9 batters by at-bats
-    c.execute('''
-        SELECT name, position, at_bats, batting_avg, ops, home_runs, rbi,
-               woba, wrc_plus
-        FROM player_stats
-        WHERE team_id = ? AND at_bats > 0
-              AND COALESCE(position, '') NOT IN ('P', 'RHP', 'LHP')
-              AND (innings_pitched IS NULL OR innings_pitched = 0 OR at_bats > 10)
-        ORDER BY at_bats DESC
-        LIMIT 9
-    ''', (team_id,))
-    team['assumed_lineup'] = [dict(r) for r in c.fetchall()]
-
-    # Recent starting pitchers (rotation)
-    c.execute('''
-        SELECT starting_pitcher, game_date, opponent
-        FROM lineup_history
-        WHERE team_id = ?
-        ORDER BY game_date DESC
-        LIMIT 5
-    ''', (team_id,))
-    team['recent_starters'] = [dict(r) for r in c.fetchall()]
 
     # Projected starters from pitching_matchups
     today = datetime.now().strftime('%Y-%m-%d')
@@ -463,7 +440,7 @@ def get_value_picks(limit=5):
         LEFT JOIN teams at ON b.away_team_id = at.id
         WHERE b.date >= ? AND b.date <= ? AND b.book = 'draftkings'
         ORDER BY b.date
-        LIMIT 100
+        LIMIT 500
     ''', (today, three_days))
 
     lines = [dict(row) for row in c.fetchall()]
@@ -1318,7 +1295,7 @@ def get_games_for_date_with_predictions(date_str):
                 if game.get('away_errors') is None:
                     game['away_errors'] = sit.get('sb_visitor_errors') if sit.get('sb_visitor_errors') is not None else sit.get('sa_visitor_errors')
                 if game.get('home_errors') is None:
-                    game['home_errors'] = sit.get('sb_home_errors') if sit.get('sb_home_hits') is not None else sit.get('sa_home_errors')
+                    game['home_errors'] = sit.get('sb_home_errors') if sit.get('sb_home_errors') is not None else sit.get('sa_home_errors')
 
     # Load pre-game predictions from model_predictions table (recorded BEFORE games)
     conn2 = get_connection()
@@ -1502,17 +1479,52 @@ def get_featured_team_info(team_id='mississippi-state'):
     }
 
 
+# Top-cluster models: statistically tied on strict (pregame, non-backfill) accuracy;
+# everything below this cluster is indistinguishable from the always-pick-home baseline.
+FEATURED_MODELS = ['meta_ensemble', 'pear', 'elo', 'upset']
+
+# Same strict filter used by get_model_accuracy: excludes backfill rows and any
+# prediction written after first pitch (leaked rows inflate raw accuracy).
+STRICT_PREDICTION_FILTER = '''
+          COALESCE(mp.prediction_source, 'live') != 'backfill'
+          AND datetime(mp.predicted_at) <= datetime(
+                COALESCE(
+                    datetime(g.date || ' ' || g.time),
+                    datetime(g.date || ' 23:59:59')
+                ),
+                '-5 minutes'
+          )
+'''
+
+
+def get_home_baseline():
+    """Accuracy of always picking the home team — the honest context number
+    for any model accuracy display."""
+    conn = get_connection()
+    row = conn.execute('''
+        SELECT AVG(CASE WHEN winner_id = home_team_id THEN 1.0 ELSE 0.0 END) AS acc,
+               COUNT(*) AS n
+        FROM games WHERE status = 'final' AND winner_id IS NOT NULL
+    ''').fetchone()
+    conn.close()
+    return {'accuracy': row['acc'], 'n': row['n'],
+            'pct': round(row['acc'] * 100, 1) if row['acc'] is not None else None}
+
+
 def get_model_accuracy_summary():
-    """Get quick model accuracy numbers for dashboard"""
+    """Quick strict-accuracy numbers for dashboard headline models."""
     conn = get_connection()
     c = conn.cursor()
 
     result = {}
-    for model_name in ('ensemble', 'neural'):
-        c.execute('''
-            SELECT SUM(was_correct) as correct, COUNT(*) as total
-            FROM model_predictions 
-            WHERE was_correct IS NOT NULL AND model_name = ?
+    for model_name in ('ensemble', 'neural', 'meta_ensemble'):
+        c.execute(f'''
+            SELECT SUM(CASE WHEN mp.was_correct = 1 THEN 1 ELSE 0 END) as correct,
+                   COUNT(*) as total
+            FROM model_predictions mp
+            JOIN games g ON mp.game_id = g.id
+            WHERE mp.was_correct IS NOT NULL AND mp.model_name = ?
+              AND {STRICT_PREDICTION_FILTER}
         ''', (model_name,))
         row = c.fetchone()
         if row and row['total'] > 0:

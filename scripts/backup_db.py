@@ -40,8 +40,8 @@ def backup():
     runner.add_stat("backup_path", os.path.basename(backup_path))
     runner.add_stat("size_mb", f"{size_mb:.1f}")
     
-    # Rotate old backups
-    backups = sorted(glob.glob(os.path.join(BACKUP_DIR, 'baseball_*.db')))
+    # Rotate old backups (by mtime — filenames mix timestamp formats that don't sort lexicographically)
+    backups = sorted(glob.glob(os.path.join(BACKUP_DIR, 'baseball_*.db')), key=os.path.getmtime)
     rotated = 0
     if len(backups) > MAX_BACKUPS:
         for old in backups[:-MAX_BACKUPS]:

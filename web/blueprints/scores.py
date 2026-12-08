@@ -131,9 +131,6 @@ def scores():
     conn2.close()
 
     # Add neural predictions, totals, and betting lines — stored predictions only, no live models
-    nn_correct = 0
-    nn_total = 0
-
     for game in games:
         # Add betting lines
         key = (game.get('home_team_id'), game.get('away_team_id'))
@@ -163,12 +160,6 @@ def scores():
             game['nn_confidence'] = max(stored_nn_prob, 1 - stored_nn_prob)
             game['nn_source'] = 'pre-game'
 
-        if game.get('nn_winner') and game['status'] == 'final' and game.get('winner_id'):
-            game['nn_correct'] = game['nn_winner'] == game['winner_id']
-            nn_total += 1
-            if game['nn_correct']:
-                nn_correct += 1
-
     # Compute GQI for each game
     for game in games:
         home_elo = game.get('home_elo') or 1500
@@ -183,8 +174,6 @@ def scores():
         # Recalculate accuracy for filtered games
         correct_count = sum(1 for g in games if g.get('pred_correct'))
         total_preds = sum(1 for g in games if g.get('pred_correct') is not None)
-        nn_correct = sum(1 for g in games if g.get('nn_correct'))
-        nn_total = sum(1 for g in games if g.get('nn_correct') is not None)
 
     # Split into completed, in-progress, scheduled, and postponed
     completed_games = [g for g in games if g['status'] == 'final']
@@ -297,7 +286,9 @@ def scores():
             live_with_stats.append(g)
         else:
             live_espn_only.append(g)
-    in_progress_games = all_in_progress  # keep for backward compat
+    # Single merged live list (stats-covered games first); the template renders
+    # one loop and shows the situation block only when data is present.
+    live_games = live_with_stats + live_espn_only
 
     # Calculate prev/next dates
     prev_date = (display_date - timedelta(days=1)).strftime('%Y-%m-%d')
@@ -314,24 +305,6 @@ def scores():
     home_win_pct = round(home_wins / len(completed_games) * 100) if completed_games else 0
 
     accuracy_pct = round(correct_count / total_preds * 100, 1) if total_preds > 0 else None
-    nn_accuracy_pct = round(nn_correct / nn_total * 100, 1) if nn_total > 0 else None
-
-    # Totals (O/U) accuracy for the date
-    totals_correct = 0
-    totals_total = 0
-    for game in completed_games:
-        game_id = game.get('id')
-        proj = stored_totals.get(game_id)
-        ou_line = game.get('over_under')
-        if proj and ou_line and game.get('home_score') is not None:
-            actual = game['home_score'] + game['away_score']
-            if actual != ou_line:  # skip pushes
-                was_over = actual > ou_line
-                predicted_over = proj > ou_line
-                if was_over == predicted_over:
-                    totals_correct += 1
-                totals_total += 1
-    totals_accuracy_pct = round(totals_correct / totals_total * 100, 1) if totals_total > 0 else None
 
     # Quick links - get dates with completed games
     available_dates = get_available_dates()
@@ -340,15 +313,11 @@ def scores():
         return render_template(
             'partials/final_scores_section.html',
             completed_games=completed_games,
-            accuracy_pct=accuracy_pct,
-            nn_accuracy_pct=nn_accuracy_pct,
         )
 
     result = render_template('scores.html',
                           completed_games=completed_games,
-                          in_progress_games=in_progress_games,
-                          live_with_stats=live_with_stats,
-                          live_espn_only=live_espn_only,
+                          live_games=live_games,
                           scheduled_games=scheduled_games,
                           postponed_games=postponed_games,
                           selected_date=date_str,
@@ -365,13 +334,7 @@ def scores():
                           home_win_pct=home_win_pct,
                           accuracy_pct=accuracy_pct,
                           correct_count=correct_count,
-                          total_preds=total_preds,
-                          nn_accuracy_pct=nn_accuracy_pct,
-                          nn_correct=nn_correct,
-                          nn_total=nn_total,
-                          totals_accuracy_pct=totals_accuracy_pct,
-                          totals_correct=totals_correct,
-                          totals_total=totals_total)
+                          total_preds=total_preds)
     if cache_key:
         cache_timeout = 15 if has_live else 600  # 15s during live games, 10min otherwise
         cache.set(cache_key, result, timeout=cache_timeout)
@@ -496,6 +459,37 @@ def game_detail(game_id):
     # Sort: meta_ensemble first, then ensemble, then by home_prob desc
     models_list.sort(key=lambda x: (0 if x['name'] == 'meta_ensemble' else 1 if x['name'] == 'ensemble' else 2, -x['home_prob']))
 
+    # If the meta_ensemble row lacks projected runs, backfill from the ensemble row
+    if prediction:
+        ens_row = next((m for m in models_list if m['name'] == 'ensemble'), None)
+        if ens_row:
+            if prediction['projected_home_runs'] is None:
+                prediction['projected_home_runs'] = ens_row['home_runs']
+            if prediction['projected_away_runs'] is None:
+                prediction['projected_away_runs'] = ens_row['away_runs']
+        if prediction['projected_total'] is None and \
+                prediction['projected_home_runs'] is not None and \
+                prediction['projected_away_runs'] is not None:
+            prediction['projected_total'] = prediction['projected_home_runs'] + prediction['projected_away_runs']
+
+    # Model consensus across individual models (ensembles excluded — they are
+    # aggregates of these rows). Range = the picked team's win prob across all
+    # individual models, so it can dip below 50% when models disagree.
+    consensus = None
+    indiv_models = [m for m in models_list if m['name'] not in ('meta_ensemble', 'ensemble')]
+    if indiv_models:
+        home_votes = sum(1 for m in indiv_models if m['home_prob'] > 0.5)
+        away_votes = len(indiv_models) - home_votes
+        side = 'home' if home_votes >= away_votes else 'away'
+        probs = [m['home_prob'] if side == 'home' else m['away_prob'] for m in indiv_models]
+        consensus = {
+            'side': side,
+            'votes': home_votes if side == 'home' else away_votes,
+            'total': len(indiv_models),
+            'low_pct': round(min(probs) * 100),
+            'high_pct': round(max(probs) * 100),
+        }
+
     # DK lines
     c.execute('''
         SELECT * FROM betting_lines 
@@ -514,28 +508,27 @@ def game_detail(game_id):
             betting_line['home_edge'] = (prediction['home_win_prob'] - dk_home/total) * 100
             betting_line['away_edge'] = (prediction['away_win_prob'] - dk_away/total) * 100
 
-    # Totals model breakdown (runs predictions from totals_predictions)
-    totals_models = []
+    # Runs-ensemble projected total — surfaced as 'Total' in the Prediction card
     try:
-        c.execute('''
-            SELECT model_name, prediction, over_under_line, projected_total, actual_total, was_correct
-            FROM totals_predictions
-            WHERE game_id = ?
-            ORDER BY CASE model_name WHEN 'runs_ensemble' THEN 0 ELSE 1 END, model_name
-        ''', (game_id,))
-        totals_models = [dict(row) for row in c.fetchall()]
+        row = c.execute('''
+            SELECT projected_total FROM totals_predictions
+            WHERE game_id = ? AND model_name = 'runs_ensemble'
+        ''', (game_id,)).fetchone()
+        if row and row['projected_total'] is not None and prediction:
+            prediction['projected_total'] = row['projected_total']
     except:
         pass
 
-    # Head-to-head history
+    # Head-to-head history (excluding the current game)
     c.execute('''
         SELECT date, home_score, away_score, winner_id, home_team_id
-        FROM games 
+        FROM games
         WHERE ((home_team_id = ? AND away_team_id = ?) OR (home_team_id = ? AND away_team_id = ?))
         AND status = 'final'
+        AND id != ?
         ORDER BY date DESC
         LIMIT 20
-    ''', (home_id, away_id, away_id, home_id))
+    ''', (home_id, away_id, away_id, home_id, game_id))
 
     h2h_games = []
     h2h_record = {'home_wins': 0, 'away_wins': 0}
@@ -559,32 +552,6 @@ def game_detail(game_id):
     # Line movement history for this game
     line_history = get_game_line_history(conn, game_id)
 
-    conn.close()
-
-    # Series probabilities for upcoming games
-    series_probs = None
-    if prediction and game.get('status') != 'final':
-        from web.services.series_probability import compute_series_probs
-        series_probs = compute_series_probs(prediction['home_win_prob'])
-
-    # Cross-matchup: offense vs pitching percentiles
-    cross_matchup = None
-    try:
-        from web.services.cross_matchup import build_cross_matchup
-        cross_matchup = build_cross_matchup(home_id, away_id)
-    except Exception:
-        pass
-
-    # Game Quality Index
-    gqi_val = compute_gqi(home['elo'], away['elo'], home.get('rank'), away.get('rank'))
-
-    # Resume Impact (win quality / loss damage)
-    resume_impact = None
-    try:
-        resume_impact = get_game_resume_impact(home_id, away_id)
-    except Exception:
-        pass
-
     # Broadcast info (Watch/Listen links)
     broadcasts = []
     try:
@@ -599,15 +566,44 @@ def game_detail(game_id):
     except Exception:
         pass  # Table may not exist yet
 
+    conn.close()
+
+    # Cross-matchup: offense vs pitching percentiles
+    cross_matchup = None
+    try:
+        from web.services.cross_matchup import build_cross_matchup
+        cross_matchup = build_cross_matchup(home_id, away_id)
+    except Exception:
+        pass
+
+    # Game Quality Index
+    gqi_val = compute_gqi(home['elo'], away['elo'], home.get('rank'), away.get('rank'))
+
+    # Resume Impact — reduced to a game-quadrant badge + compact quadrant records
+    resume_impact = None
+    try:
+        resume_impact = get_game_resume_impact(home_id, away_id)
+    except Exception:
+        pass
+
+    game_quadrant = None
+    game_quadrant_color = None
+    if resume_impact:
+        # Best (lowest-numbered) quadrant of the two perspectives — Q1 < Q2 < Q3 < Q4
+        game_quadrant = min(resume_impact['home']['quadrant'], resume_impact['away']['quadrant'])
+        from web.services.win_quality import QUADRANT_COLORS
+        game_quadrant_color = QUADRANT_COLORS.get(game_quadrant)
+
     return render_template('game.html',
         game=game, home=home, away=away,
-        prediction=prediction, models=models_list,
+        prediction=prediction,
+        consensus=consensus,
         betting_line=betting_line,
         h2h_games=h2h_games, h2h_record=h2h_record,
-        totals_models=totals_models,
-        series_probs=series_probs,
         cross_matchup=cross_matchup,
         resume_impact=resume_impact,
+        game_quadrant=game_quadrant,
+        game_quadrant_color=game_quadrant_color,
         line_history=line_history,
         broadcasts=broadcasts,
         gqi=gqi_val, gqi_label=gqi_label(gqi_val), gqi_color=gqi_color(gqi_val))

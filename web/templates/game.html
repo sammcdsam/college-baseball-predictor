@@ -56,9 +56,14 @@
             </a>
         </div>
         <small class="text-white-50">{{ game.date }} <span class="local-time" data-time="{{ game.time }}" data-date="{{ game.date }}">{{ game.time or '' }}</span> {% if game.venue %}• {{ game.venue }}{% endif %}</small>
-        {% if gqi %}
+        {% if gqi or game_quadrant %}
         <div class="mt-1">
+            {% if gqi %}
             <span class="badge" style="background-color:{{ gqi_color }};font-size:.75rem">GQI {{ gqi }} &mdash; {{ gqi_label }}</span>
+            {% endif %}
+            {% if game_quadrant %}
+            <span class="badge" style="background-color:{{ game_quadrant_color or '#6c757d' }};font-size:.75rem">{{ game_quadrant }} Game</span>
+            {% endif %}
         </div>
         {% endif %}
         {% if broadcasts %}
@@ -330,224 +335,33 @@
                 <div class="text-muted">{{ (prediction.projected_home_runs|round(1) ~ ' runs') if prediction.projected_home_runs is not none else '—' }}</div>
             </div>
         </div>
+        {% if game.status == 'final' and game.winner_id %}
+        {% set picked = home if prediction.home_win_prob >= 0.5 else away %}
+        {% set pick_pct = ((prediction.home_win_prob if picked.id == home.id else prediction.away_win_prob) * 100)|round(0)|int %}
+        {% set winner = home if game.winner_id == home.id else away %}
+        {% set win_score = game.home_score if winner.id == home.id else game.away_score %}
+        {% set lose_score = game.away_score if winner.id == home.id else game.home_score %}
+        <div class="text-center mt-2 pt-2 border-top">
+            <small class="{% if picked.id == winner.id %}text-success{% else %}text-danger{% endif %}">
+                Model picked {{ picked.name }} {{ pick_pct }}% &mdash; {% if picked.id == winner.id %}&#10003;{% else %}&#10007;{% endif %} {{ winner.name }} won {{ win_score }}-{{ lose_score }}
+            </small>
+        </div>
+        {% endif %}
+        {% if consensus %}
+        <div class="text-center mt-2 {% if not (game.status == 'final' and game.winner_id) %}pt-2 border-top{% endif %}">
+            <small class="text-muted">
+                Model consensus: {{ consensus.votes }} of {{ consensus.total }} models pick
+                {{ home.name if consensus.side == 'home' else away.name }}
+                (range {{ consensus.low_pct }}&ndash;{{ consensus.high_pct }}%)
+            </small>
+        </div>
+        {% endif %}
     </div>
 </div>
 
-<!-- Win Probability Chart -->
-{% if game.status in ('final', 'in-progress') %}
-<div class="card" id="wp-card" style="display:none;">
-    <div class="card-header">
-        <i class="bi bi-graph-up"></i> Win Probability
-    </div>
-    <div class="card-body">
-        <div style="position:relative; height:280px;">
-            <canvas id="wpChart"></canvas>
-        </div>
-        <div class="d-flex justify-content-between mt-2">
-            <small class="text-muted" id="wp-away-label"></small>
-            <small class="text-muted" id="wp-home-label"></small>
-        </div>
-    </div>
-</div>
-<script>
-(function() {
-    var gameId = {{ game.id|tojson }};
-    // Team colors from template
-    var homeColor = {{ home.primary_color|tojson }};
-    var awayColor = {{ away.primary_color|tojson }};
-    
-    // Helper to convert hex to rgba
-    function hexToRgba(hex, alpha) {
-        var r = parseInt(hex.slice(1, 3), 16);
-        var g = parseInt(hex.slice(3, 5), 16);
-        var b = parseInt(hex.slice(5, 7), 16);
-        return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
-    }
-    
-    // Generate a darker shade for annotation borders
-    function darkenHex(hex, factor) {
-        var r = Math.max(0, Math.floor(parseInt(hex.slice(1, 3), 16) * factor));
-        var g = Math.max(0, Math.floor(parseInt(hex.slice(3, 5), 16) * factor));
-        var b = Math.max(0, Math.floor(parseInt(hex.slice(5, 7), 16) * factor));
-        return '#' + r.toString(16).padStart(2, '0') + g.toString(16).padStart(2, '0') + b.toString(16).padStart(2, '0');
-    }
-    
-    var homeColorFill = hexToRgba(homeColor, 0.15);
-    var awayColorFill = hexToRgba(awayColor, 0.15);
-    var homeBorderDark = darkenHex(homeColor, 0.6);
-    var awayBorderDark = darkenHex(awayColor, 0.6);
-    
-    fetch('/api/win-probability/' + encodeURIComponent(gameId))
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-            if (!data.timeline || data.timeline.length < 2) return;
-            document.getElementById('wp-card').style.display = '';
-
-            var homeName = data.home_team || 'Home';
-            var awayName = data.away_team || 'Away';
-            document.getElementById('wp-home-label').textContent = homeName;
-            document.getElementById('wp-away-label').textContent = awayName;
-            
-            // Update legend labels with color indicators
-            document.getElementById('wp-home-label').innerHTML = '<span style="display:inline-block;width:12px;height:12px;background:' + homeColor + ';border-radius:2px;margin-right:4px;"></span>' + homeName;
-            document.getElementById('wp-away-label').innerHTML = '<span style="display:inline-block;width:12px;height:12px;background:' + awayColor + ';border-radius:2px;margin-right:4px;"></span>' + awayName;
-
-            // Build labels and data points
-            var labels = [];
-            var homeWp = [];
-            var awayWp = [];
-            var scoreAnnotations = [];
-            var prevHome = 0, prevAway = 0;
-
-            data.timeline.forEach(function(pt, i) {
-                var lbl;
-                if (pt.inning === 0) {
-                    lbl = 'Pre';
-                } else if (pt.half === 'final') {
-                    lbl = 'F';
-                } else {
-                    lbl = (pt.half === 'top' ? '▲' : '▼') + pt.inning;
-                }
-                labels.push(lbl);
-                homeWp.push((pt.home_wp * 100).toFixed(1));
-                awayWp.push(((1 - pt.home_wp) * 100).toFixed(1));
-
-                // Detect score changes for annotations
-                if (pt.home_score !== prevHome && i > 0) {
-                    scoreAnnotations.push({
-                        type: 'point',
-                        xValue: i,
-                        yValue: pt.home_wp * 100,
-                        radius: 4,
-                        backgroundColor: homeColor,
-                        borderColor: homeBorderDark,
-                        borderWidth: 1
-                    });
-                }
-                if (pt.away_score !== prevAway && i > 0) {
-                    scoreAnnotations.push({
-                        type: 'point',
-                        xValue: i,
-                        yValue: pt.home_wp * 100,
-                        radius: 4,
-                        backgroundColor: awayColor,
-                        borderColor: awayBorderDark,
-                        borderWidth: 1
-                    });
-                }
-                prevHome = pt.home_score;
-                prevAway = pt.away_score;
-            });
-
-            // Downsample if too many points (keep first, last, and every Nth)
-            if (labels.length > 120) {
-                var step = Math.ceil(labels.length / 80);
-                var nl = [], nh = [], na = [];
-                for (var i = 0; i < labels.length; i++) {
-                    if (i === 0 || i === labels.length - 1 || i % step === 0) {
-                        nl.push(labels[i]);
-                        nh.push(homeWp[i]);
-                        na.push(awayWp[i]);
-                    }
-                }
-                labels = nl; homeWp = nh; awayWp = na;
-                scoreAnnotations = []; // too complex to remap
-            }
-
-            var ctx = document.getElementById('wpChart').getContext('2d');
-            new Chart(ctx, {
-                type: 'line',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: homeName + ' Win %',
-                        data: homeWp,
-                        borderColor: homeColor,
-                        backgroundColor: homeColorFill,
-                        fill: { target: {value: 50}, above: homeColorFill, below: 'transparent' },
-                        tension: 0.3,
-                        pointRadius: 0,
-                        borderWidth: 2
-                    }, {
-                        label: awayName + ' Win %',
-                        data: awayWp,
-                        borderColor: awayColor,
-                        backgroundColor: awayColorFill,
-                        fill: { target: {value: 50}, above: awayColorFill, below: 'transparent' },
-                        tension: 0.3,
-                        pointRadius: 0,
-                        borderWidth: 2
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    interaction: {
-                        intersect: false,
-                        mode: 'index'
-                    },
-                    scales: {
-                        y: {
-                            min: 0, max: 100,
-                            grid: { color: 'rgba(255,255,255,0.06)' },
-                            ticks: {
-                                callback: function(v) { return v + '%'; },
-                                color: '#94a3b8',
-                                stepSize: 25
-                            }
-                        },
-                        x: {
-                            grid: { color: 'rgba(255,255,255,0.06)' },
-                            ticks: {
-                                color: '#94a3b8',
-                                maxRotation: 0,
-                                autoSkip: true,
-                                maxTicksLimit: 18
-                            }
-                        }
-                    },
-                    plugins: {
-                        legend: { display: false },
-                        annotation: {
-                            annotations: Object.assign({
-                                line50: {
-                                    type: 'line',
-                                    yMin: 50, yMax: 50,
-                                    borderColor: 'rgba(255,255,255,0.2)',
-                                    borderWidth: 1,
-                                    borderDash: [4, 4]
-                                }
-                            }, scoreAnnotations.reduce(function(acc, a, i) {
-                                acc['score' + i] = a;
-                                return acc;
-                            }, {}))
-                        },
-                        tooltip: {
-                            callbacks: {
-                                label: function(ctx) {
-                                    return ctx.dataset.label + ': ' + ctx.parsed.y + '%';
-                                },
-                                afterBody: function(items) {
-                                    var idx = items[0].dataIndex;
-                                    // Find original timeline point for score
-                                    if (data.timeline[idx]) {
-                                        var pt = data.timeline[idx];
-                                        return 'Score: ' + awayName + ' ' + pt.away_score + ' - ' + homeName + ' ' + pt.home_score;
-                                    }
-                                    return '';
-                                }
-                            }
-                        }
-                    }
-                }
-            });
-        })
-        .catch(function(err) {
-            console.log('WP chart unavailable:', err);
-        });
-})();
-</script>
-{% endif %}
+<!-- Win Probability chart removed: on finals it drew only 2 fake points.
+     When live WP returns (Feb 2027), re-add it only when the /api/win-probability
+     timeline has timeline.length >= 4. -->
 
 {% if line_history and line_history|length > 1 %}
 <!-- Line Movement -->
@@ -594,10 +408,6 @@
     // DK implied probability (from moneyline)
     var dkProbData = snapshots.map(function(s) { return s.dk_implied_prob || s.home_prob; });
 
-    // Our WP model (only available on live snapshots)
-    var wpData = snapshots.map(function(s) { return s.home_wp; });
-    var hasWP = wpData.some(function(v) { return v !== null; });
-
     var ouData = snapshots.map(function(s) { return s.over_under; });
     var hasOU = ouData.some(function(v) { return v !== null; });
 
@@ -638,26 +448,8 @@
         yAxisID: 'y'
     }];
 
-    // Add our WP model line if we have live data
-    if (hasWP) {
-        datasets.push({
-            label: 'Our WP Model (%)',
-            data: wpData,
-            borderColor: '#10b981',
-            borderWidth: 2,
-            borderDash: [6, 3],
-            fill: false,
-            tension: 0.3,
-            pointRadius: wpData.map(function(v) { return v !== null ? 4 : 0; }),
-            pointStyle: 'rectRot',
-            pointBackgroundColor: '#10b981',
-            yAxisID: 'y',
-            spanGaps: true,
-        });
-    }
-
-    // Combine all probability values for y-axis range
-    var allProbs = dkProbData.concat(wpData).filter(function(v) { return v !== null; });
+    // Probability values for y-axis range
+    var allProbs = dkProbData.filter(function(v) { return v !== null && v !== undefined; });
 
     var scales = {
         y: {
@@ -721,7 +513,7 @@
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: { display: hasWP || hasOU },
+                legend: { display: hasOU },
                 annotation: { annotations: annotations },
                 tooltip: {
                     callbacks: {
@@ -749,122 +541,6 @@
 </script>
 {% endif %}
 
-{% if series_probs %}
-<!-- Series Outlook -->
-<div class="card">
-    <div class="card-header">
-        <i class="bi bi-collection"></i> 3-Game Series Outlook
-    </div>
-    <div class="card-body">
-        <div class="row text-center mb-2">
-            <div class="col-4"><small class="text-muted"></small></div>
-            <div class="col-4"><small class="fw-bold">{{ away.name }}</small></div>
-            <div class="col-4"><small class="fw-bold">{{ home.name }}</small></div>
-        </div>
-        <div class="row text-center align-items-center mb-2">
-            <div class="col-4 text-start"><small class="text-muted">Win 1+ game</small></div>
-            <div class="col-4"><span class="{% if series_probs.away_win_1plus > series_probs.home_win_1plus %}fw-bold text-success{% else %}text-muted{% endif %}">{{ (series_probs.away_win_1plus * 100)|round(1) }}%</span></div>
-            <div class="col-4"><span class="{% if series_probs.home_win_1plus > series_probs.away_win_1plus %}fw-bold text-success{% else %}text-muted{% endif %}">{{ (series_probs.home_win_1plus * 100)|round(1) }}%</span></div>
-        </div>
-        <div class="row text-center align-items-center mb-2">
-            <div class="col-4 text-start"><small class="text-muted">Win series (2+)</small></div>
-            <div class="col-4"><span class="{% if series_probs.away_win_2plus > series_probs.home_win_2plus %}fw-bold text-success{% else %}text-muted{% endif %}">{{ (series_probs.away_win_2plus * 100)|round(1) }}%</span></div>
-            <div class="col-4"><span class="{% if series_probs.home_win_2plus > series_probs.away_win_2plus %}fw-bold text-success{% else %}text-muted{% endif %}">{{ (series_probs.home_win_2plus * 100)|round(1) }}%</span></div>
-        </div>
-        <div class="row text-center align-items-center">
-            <div class="col-4 text-start"><small class="text-muted">Sweep</small></div>
-            <div class="col-4"><span class="{% if series_probs.away_sweep > series_probs.home_sweep %}fw-bold text-success{% else %}text-muted{% endif %}">{{ (series_probs.away_sweep * 100)|round(1) }}%</span></div>
-            <div class="col-4"><span class="{% if series_probs.home_sweep > series_probs.away_sweep %}fw-bold text-success{% else %}text-muted{% endif %}">{{ (series_probs.home_sweep * 100)|round(1) }}%</span></div>
-        </div>
-    </div>
-</div>
-{% endif %}
-
-<!-- All Models -->
-<div class="card">
-    <div class="card-header">
-        <i class="bi bi-list-check"></i> Model Breakdown
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover table-sm mb-0">
-                <thead>
-                    <tr><th>Model</th><th class="text-center">{{ away.name }}</th><th class="text-center">{{ home.name }}</th><th class="text-center">Runs</th><th class="text-center">Pick</th></tr>
-                </thead>
-                <tbody>
-                {% for m in models %}
-                {% if m.name != 'ensemble' %}
-                <tr {% if m.name == 'meta_ensemble' %}class="table-active fw-bold"{% endif %}>
-                    <td>{% if m.name == 'meta_ensemble' %}★ {% endif %}{{ m.name }}</td>
-                    <td class="text-center">{{ (m.away_prob * 100)|round(1) }}%</td>
-                    <td class="text-center">{{ (m.home_prob * 100)|round(1) }}%</td>
-                    <td class="text-center">{% if m.away_runs is not none and m.home_runs is not none %}{{ m.away_runs|round(1) }}-{{ m.home_runs|round(1) }}{% else %}—{% endif %}</td>
-                    <td class="text-center">{{ home.name if m.home_prob > 0.5 else away.name }}</td>
-                </tr>
-                {% endif %}
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
-{% endif %}
-
-{% if totals_models %}
-<!-- Runs Model Breakdown -->
-<div class="card">
-    <div class="card-header">
-        <i class="bi bi-bar-chart"></i> Runs Model Breakdown
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover table-sm mb-0">
-                <thead>
-                    <tr>
-                        <th>Model</th>
-                        <th class="text-center">Line</th>
-                        <th class="text-center">Projected</th>
-                        <th class="text-center">Pick</th>
-                        {% if totals_models[0].actual_total is not none %}
-                        <th class="text-center">Actual</th>
-                        <th class="text-center">Result</th>
-                        {% endif %}
-                    </tr>
-                </thead>
-                <tbody>
-                {% for m in totals_models %}
-                <tr {% if m.model_name == 'runs_ensemble' %}class="table-active fw-bold"{% endif %}>
-                    <td>{% if m.model_name == 'runs_ensemble' %}★ {% endif %}{{ m.model_name }}</td>
-                    <td class="text-center">{{ m.over_under_line if m.over_under_line else '—' }}</td>
-                    <td class="text-center">{{ m.projected_total|round(1) }}</td>
-                    <td class="text-center">
-                        {% if m.prediction %}
-                        <span class="badge {% if m.prediction == 'OVER' %}bg-success{% else %}bg-danger{% endif %}">
-                            {{ m.prediction }}
-                        </span>
-                        {% else %}
-                        —
-                        {% endif %}
-                    </td>
-                    {% if totals_models[0].actual_total is not none %}
-                    <td class="text-center">{{ m.actual_total }}</td>
-                    <td class="text-center">
-                        {% if m.was_correct == 1 %}
-                        <span class="badge bg-success">✓</span>
-                        {% elif m.was_correct == 0 %}
-                        <span class="badge bg-danger">✗</span>
-                        {% else %}
-                        <span class="badge bg-secondary">PUSH</span>
-                        {% endif %}
-                    </td>
-                    {% endif %}
-                </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
 {% endif %}
 
 {% if betting_line %}
@@ -910,102 +586,23 @@
 {% endif %}
 
 {% if resume_impact %}
-<!-- Resume Impact -->
+<!-- Quadrant Records (compact resume impact) -->
 <div class="card">
     <div class="card-header">
-        <i class="bi bi-trophy"></i> Resume Impact
+        <i class="bi bi-trophy"></i> Quadrant Records
     </div>
-    <div class="card-body">
-        <div class="row">
-            <!-- Away team -->
-            <div class="col-6">
-                <div class="text-center mb-2">
-                    <strong>{{ away.name }}</strong>
-                    <div class="text-muted" style="font-size:.8rem">Elo Rank: #{{ resume_impact.away.elo_rank }}</div>
-                </div>
-                <div class="text-center mb-3">
-                    <span class="badge fs-6 px-3 py-2" style="background-color:{{ resume_impact.away.quadrant|replace('Q1','#1a7431')|replace('Q2','#2196F3')|replace('Q3','#FF9800')|replace('Q4','#d32f2f') }}">
-                        {{ resume_impact.away.quadrant }} Game
-                    </span>
-                </div>
-                <!-- Win Quality -->
-                <div class="mb-2">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted">Win Quality</small>
-                        <small style="color:{{ resume_impact.away.win_color }}">{{ resume_impact.away.win_label }}</small>
-                    </div>
-                    <div class="progress" style="height:8px">
-                        <div class="progress-bar" style="width:{{ [(resume_impact.away.win_quality + 0.5) / 1.5 * 100, 0]|max }}%;background-color:{{ resume_impact.away.win_color }}"></div>
-                    </div>
-                    <div class="text-end"><small class="text-muted">{{ '%+.2f'|format(resume_impact.away.win_quality) }}</small></div>
-                </div>
-                <!-- Loss Damage -->
-                <div class="mb-3">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted">Loss Damage</small>
-                        <small style="color:{{ resume_impact.away.loss_color }}">{{ resume_impact.away.loss_label }}</small>
-                    </div>
-                    <div class="progress" style="height:8px">
-                        <div class="progress-bar" style="width:{{ [(resume_impact.away.loss_damage + 1.0) / 1.5 * 100, 0]|max }}%;background-color:{{ resume_impact.away.loss_color }}"></div>
-                    </div>
-                    <div class="text-end"><small class="text-muted">{{ '%+.2f'|format(resume_impact.away.loss_damage) }}</small></div>
-                </div>
-                <!-- Quadrant Record -->
-                <div>
-                    <small class="text-muted d-block mb-1">Quadrant Record</small>
-                    {% for q in ['Q1','Q2','Q3','Q4'] %}
-                    <div class="d-flex align-items-center mb-1">
-                        <span class="badge me-2" style="background-color:{{'#1a7431' if q=='Q1' else '#2196F3' if q=='Q2' else '#FF9800' if q=='Q3' else '#d32f2f'}};min-width:28px;font-size:.7rem">{{ q }}</span>
-                        <small>{{ resume_impact.away.quad_record[q] }}</small>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-            <!-- Home team -->
-            <div class="col-6">
-                <div class="text-center mb-2">
-                    <strong>{{ home.name }}</strong>
-                    <div class="text-muted" style="font-size:.8rem">Elo Rank: #{{ resume_impact.home.elo_rank }}</div>
-                </div>
-                <div class="text-center mb-3">
-                    <span class="badge fs-6 px-3 py-2" style="background-color:{{ resume_impact.home.quadrant|replace('Q1','#1a7431')|replace('Q2','#2196F3')|replace('Q3','#FF9800')|replace('Q4','#d32f2f') }}">
-                        {{ resume_impact.home.quadrant }} Game
-                    </span>
-                </div>
-                <!-- Win Quality -->
-                <div class="mb-2">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted">Win Quality</small>
-                        <small style="color:{{ resume_impact.home.win_color }}">{{ resume_impact.home.win_label }}</small>
-                    </div>
-                    <div class="progress" style="height:8px">
-                        <div class="progress-bar" style="width:{{ [(resume_impact.home.win_quality + 0.5) / 1.5 * 100, 0]|max }}%;background-color:{{ resume_impact.home.win_color }}"></div>
-                    </div>
-                    <div class="text-end"><small class="text-muted">{{ '%+.2f'|format(resume_impact.home.win_quality) }}</small></div>
-                </div>
-                <!-- Loss Damage -->
-                <div class="mb-3">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <small class="text-muted">Loss Damage</small>
-                        <small style="color:{{ resume_impact.home.loss_color }}">{{ resume_impact.home.loss_label }}</small>
-                    </div>
-                    <div class="progress" style="height:8px">
-                        <div class="progress-bar" style="width:{{ [(resume_impact.home.loss_damage + 1.0) / 1.5 * 100, 0]|max }}%;background-color:{{ resume_impact.home.loss_color }}"></div>
-                    </div>
-                    <div class="text-end"><small class="text-muted">{{ '%+.2f'|format(resume_impact.home.loss_damage) }}</small></div>
-                </div>
-                <!-- Quadrant Record -->
-                <div>
-                    <small class="text-muted d-block mb-1">Quadrant Record</small>
-                    {% for q in ['Q1','Q2','Q3','Q4'] %}
-                    <div class="d-flex align-items-center mb-1">
-                        <span class="badge me-2" style="background-color:{{'#1a7431' if q=='Q1' else '#2196F3' if q=='Q2' else '#FF9800' if q=='Q3' else '#d32f2f'}};min-width:28px;font-size:.7rem">{{ q }}</span>
-                        <small>{{ resume_impact.home.quad_record[q] }}</small>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
+    <div class="card-body py-2">
+        {% for side, team in [('away', away), ('home', home)] %}
+        {% set ri = resume_impact[side] %}
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-1 {% if not loop.last %}border-bottom{% endif %}">
+            <span><strong>{{ team.name }}</strong> <small class="text-muted">Elo #{{ ri.elo_rank }}</small></span>
+            <span class="d-flex gap-2 flex-wrap">
+                {% for q in ['Q1','Q2','Q3','Q4'] %}
+                <small class="text-nowrap"><span class="badge me-1" style="background-color:{{ '#1a7431' if q=='Q1' else '#2196F3' if q=='Q2' else '#FF9800' if q=='Q3' else '#d32f2f' }};font-size:.65rem">{{ q }}</span>{{ ri.quad_record[q] }}</small>
+                {% endfor %}
+            </span>
         </div>
+        {% endfor %}
     </div>
 </div>
 {% endif %}

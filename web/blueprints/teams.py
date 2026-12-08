@@ -2,7 +2,7 @@
 Teams Blueprint - Team listing and detail pages
 """
 
-from flask import Blueprint, render_template, request, current_app
+from flask import Blueprint, render_template, current_app
 
 from web.helpers import get_all_teams, get_team_detail
 from web.services.team_percentiles import get_team_percentiles
@@ -13,38 +13,21 @@ teams_bp = Blueprint('teams', __name__)
 @teams_bp.route('/teams')
 def teams():
     """Teams listing page"""
-    sort_by = request.args.get('sort', 'name')
     cache = current_app.cache
-    cache_key = f'teams:{sort_by}'
-    cached = cache.get(cache_key)
+    cached = cache.get('teams')
     if cached:
         return cached
 
     all_teams = get_all_teams()
+    all_teams.sort(key=lambda x: x['name'])
 
     # Get unique conferences
     conferences = sorted(set(t['conference'] for t in all_teams if t['conference']))
 
-    if sort_by == 'elo':
-        all_teams.sort(key=lambda x: x.get('elo_rating') or 0, reverse=True)
-    elif sort_by == 'rank':
-        all_teams.sort(key=lambda x: (x.get('current_rank') or 999, x['name']))
-    elif sort_by == 'win_pct':
-        all_teams.sort(key=lambda x: x.get('win_pct', 0), reverse=True)
-    elif sort_by == 'rpi':
-        all_teams.sort(key=lambda x: (x.get('sams_rank') or 9999, x['name']))
-    elif sort_by == 'conference':
-        all_teams.sort(key=lambda x: (x.get('conference') or 'ZZZ', x['name']))
-    elif sort_by == 'sos':
-        all_teams.sort(key=lambda x: x.get('overall_sos') or -9999, reverse=True)
-    else:
-        all_teams.sort(key=lambda x: x['name'])
-
     result = render_template('teams.html',
                           teams=all_teams,
-                          conferences=conferences,
-                          sort_by=sort_by)
-    cache.set(cache_key, result, timeout=600)
+                          conferences=conferences)
+    cache.set('teams', result, timeout=600)
     return result
 
 
@@ -69,11 +52,25 @@ def team_detail(team_id):
     pitchers = [p for p in team['roster'] if is_pitcher(p)]
     batters = [p for p in team['roster'] if not is_pitcher(p)]
 
-    # Get recent form (last 10 games)
-    completed_games = [g for g in team['schedule'] if g['status'] == 'final']
-    recent_form = completed_games[-10:] if completed_games else []
-
     percentiles = get_team_percentiles(team_id)
+
+    # Mark schedule opponents with no teams row (non-D1 exhibition opponents)
+    # so the template renders plain text instead of a dead /team/<id> link
+    try:
+        from database import get_connection
+        conn_ids = get_connection()
+        valid_team_ids = {r['id'] for r in conn_ids.execute('SELECT id FROM teams').fetchall()}
+        conn_ids.close()
+    except Exception:
+        valid_team_ids = None
+    for game in team['schedule']:
+        is_home = game['home_team_id'] == team['id']
+        opponent_id = game['away_team_id'] if is_home else game['home_team_id']
+        game['opponent_is_d1'] = valid_team_ids is None or opponent_id in valid_team_ids
+        # Non-D1 opponents have no teams row, so the joined name is NULL
+        name_key = 'away_team_name' if is_home else 'home_team_name'
+        if not game.get(name_key):
+            game[name_key] = (opponent_id or 'Unknown').replace('-', ' ').title()
 
     # Broadcast info for upcoming games
     broadcasts_by_game = {}
@@ -102,6 +99,5 @@ def team_detail(team_id):
                           team=team,
                           batters=batters,
                           pitchers=pitchers,
-                          recent_form=recent_form,
                           percentiles=percentiles,
                           broadcasts_by_game=broadcasts_by_game)

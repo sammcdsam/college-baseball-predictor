@@ -16,4 +16,15 @@ def predict():
     all_teams.sort(key=lambda x: x['name'])
     conferences = get_all_conferences()
 
-    return render_template('predict.html', teams=all_teams, conferences=conferences)
+    # Compact payload rendered once as a JSON blob; page JS builds both selects.
+    team_options = [
+        {
+            'id': t['id'],
+            'name': t['name'],
+            'conf': t['conference'] or '',
+            'rank': t['current_rank'] or ''
+        }
+        for t in all_teams
+    ]
+
+    return render_template('predict.html', team_options=team_options, conferences=conferences)

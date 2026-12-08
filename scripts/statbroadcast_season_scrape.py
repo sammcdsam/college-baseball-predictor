@@ -115,9 +115,8 @@ def scrape_sb_schedule_page(gid):
     try:
         # Step 1: Navigate to the schedule page
         nav_result = subprocess.run(
-            ['openclaw', 'browser', 'navigate', url,
-             '--browser-profile', 'openclaw',
-             '--timeout', str(PAGE_TIMEOUT_MS)],
+            ['openclaw', 'browser', '--browser-profile', 'openclaw',
+             '--timeout', str(PAGE_TIMEOUT_MS), 'navigate', url],
             capture_output=True, text=True, timeout=30
         )
         if nav_result.returncode != 0:
@@ -127,16 +126,15 @@ def scrape_sb_schedule_page(gid):
 
         # Step 2: Wait for JS to render
         subprocess.run(
-            ['openclaw', 'browser', 'wait', '--time', '5000',
-             '--browser-profile', 'openclaw'],
+            ['openclaw', 'browser', '--browser-profile', 'openclaw',
+             'wait', '--time', '5000'],
             capture_output=True, text=True, timeout=15
         )
 
         # Step 3: Extract event IDs
         eval_result = subprocess.run(
-            ['openclaw', 'browser', 'evaluate',
-             '--browser-profile', 'openclaw',
-             '--fn', js_extract],
+            ['openclaw', 'browser', '--browser-profile', 'openclaw',
+             'evaluate', '--fn', js_extract],
             capture_output=True, text=True, timeout=15
         )
 

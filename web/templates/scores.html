@@ -7,7 +7,7 @@
 <div class="d-flex justify-content-between align-items-center mb-2">
     <h1 class="h3 mb-0">
         <i class="bi bi-clipboard-check"></i> Scores & Schedule
-        {% if live_with_stats or live_espn_only %}
+        {% if live_games %}
         <span id="live-indicator" class="badge bg-success ms-2" style="font-size: 0.6rem; vertical-align: middle; animation: pulse 2s infinite;">
             🔴 LIVE
         </span>
@@ -86,20 +86,15 @@
             {% endif %}
             {% if accuracy_pct is not none %}
             <span class="{% if accuracy_pct >= 55 %}text-success{% elif accuracy_pct >= 50 %}text-warning{% else %}text-danger{% endif %}">
-                <strong>Ens: {{ correct_count }}/{{ total_preds }}</strong> ({{ accuracy_pct }}%)
-            </span>
-            {% endif %}
-            {% if nn_accuracy_pct is not none %}
-            <span class="{% if nn_accuracy_pct >= 55 %}text-success{% elif nn_accuracy_pct >= 50 %}text-warning{% else %}text-danger{% endif %}">
-                <strong>NN: {{ nn_correct }}/{{ nn_total }}</strong> ({{ nn_accuracy_pct }}%)
-            </span>
-            {% endif %}
-            {% if totals_accuracy_pct is not none %}
-            <span class="{% if totals_accuracy_pct >= 55 %}text-success{% elif totals_accuracy_pct >= 50 %}text-warning{% else %}text-danger{% endif %}">
-                <strong>O/U: {{ totals_correct }}/{{ totals_total }}</strong> ({{ totals_accuracy_pct }}%)
+                <strong>Ensemble: {{ correct_count }}/{{ total_preds }}</strong> ({{ accuracy_pct }}%)
             </span>
             {% endif %}
         </div>
+        {% if total_completed > 0 %}
+        <div class="text-center text-muted mt-1" style="font-size:0.85rem;">
+            {{ avg_runs }} avg runs &middot; {{ home_win_pct }}% home wins &middot; {{ upsets }} upsets
+        </div>
+        {% endif %}
     </div>
 </div>
 
@@ -116,46 +111,16 @@
     {% endfor %}
 </div>
 
-<!-- Summary Stats (hidden on small mobile) -->
-{% if total_completed > 0 %}
-<div class="row mb-4 d-none d-sm-flex day-summary-stats">
-    <div class="col-6 col-md-3">
-        <div class="card stat-card">
-            <div class="stat-value">{{ total_completed }}</div>
-            <div class="stat-label">Games Completed</div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card stat-card">
-            <div class="stat-value">{{ avg_runs }}</div>
-            <div class="stat-label">Avg Total Runs</div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card stat-card">
-            <div class="stat-value">{{ home_win_pct }}%</div>
-            <div class="stat-label">Home Win %</div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card stat-card">
-            <div class="stat-value {% if upsets > 0 %}text-warning{% endif %}">{{ upsets }}</div>
-            <div class="stat-label">Upsets</div>
-        </div>
-    </div>
-</div>
-{% endif %}
-
-<!-- Live Games with StatBroadcast Stats -->
-{% if live_with_stats %}
+<!-- Live Games -->
+{% if live_games %}
 <div class="card mb-4">
     <div class="card-header" style="background-color: #198754; color: white;">
         <i class="bi bi-broadcast"></i> Live
-        <span class="badge bg-light text-dark ms-2">{{ live_with_stats|length }}</span>
+        <span class="badge bg-light text-dark ms-2">{{ live_games|length }}</span>
     </div>
     <div class="card-body p-0">
         <div class="row g-0">
-            {% for game in live_with_stats %}
+            {% for game in live_games %}
             <div class="col-12 col-md-6 col-lg-4 p-2 game-card" data-live-watch="1" data-game-id="{{ game.id }}" data-home-id="{{ game.home_team_id }}" data-away-id="{{ game.away_team_id }}" data-ranked="{{ 'true' if game.home_rank or game.away_rank else 'false' }}" data-home-rank="{{ game.home_rank or 999 }}" data-away-rank="{{ game.away_rank or 999 }}" data-gqi="{{ game.gqi }}">
                 <div class="border border-success rounded p-3 h-100"
                      style="cursor:pointer; background: rgba(25,135,84,0.08);"
@@ -313,107 +278,6 @@
 </div>
 {% endif %}
 
-<!-- Live Games (ESPN only, no StatBroadcast) -->
-{% if live_espn_only %}
-<div class="card mb-4">
-    <div class="card-header" style="background-color: #6c757d; color: white;">
-        <i class="bi bi-broadcast"></i> Live <small class="opacity-75">— ESPN only</small>
-        <span class="badge bg-light text-dark ms-2">{{ live_espn_only|length }}</span>
-    </div>
-    <div class="card-body p-0">
-        <div class="row g-0">
-            {% for game in live_espn_only %}
-            <div class="col-12 col-md-6 col-lg-4 p-2 game-card" data-live-watch="1" data-game-id="{{ game.id }}" data-home-id="{{ game.home_team_id }}" data-away-id="{{ game.away_team_id }}" data-ranked="{{ 'true' if game.home_rank or game.away_rank else 'false' }}" data-home-rank="{{ game.home_rank or 999 }}" data-away-rank="{{ game.away_rank or 999 }}" data-gqi="{{ game.gqi }}">
-                <div class="border rounded p-3 h-100"
-                     style="cursor:pointer; background: rgba(108,117,125,0.08);"
-                     onclick="window.location='/game/{{ game.id }}'">
-
-                    <div class="d-flex justify-content-between align-items-center mb-2 game-status-row">
-                        <div class="d-flex align-items-center gap-2 flex-wrap">
-                            <span class="status-pill status-live-muted">Live</span>
-                            {% if game.is_gm2 %}<span class="badge bg-secondary ms-1" style="font-size: 0.6rem;">GM 2</span>{% endif %}
-                            <small class="text-muted">
-                                {% if game.time %}<span class="local-time" data-time="{{ game.time }}" data-date="{{ game.date }}">{{ game.time }}</span>{% endif %}
-                            </small>
-                            {% if game.is_conference_game %}<span class="badge bg-secondary">Conf</span>{% endif %}
-                            
-                        </div>
-                        <div class="d-flex gap-1">
-                            <button type="button" class="btn btn-link p-0 favorite-game-toggle" data-no-card-nav="1" data-game-id="{{ game.id }}" data-home-id="{{ game.home_team_id }}" data-away-id="{{ game.away_team_id }}" data-home-name="{{ game.home_team_name }}" data-away-name="{{ game.away_team_name }}" data-date="{{ game.date }}" onclick="toggleGameFavorite(event, this)" title="Follow this game" aria-label="Follow this game">
-                                <i class="bi bi-star"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    {% if game.away_hits is not none or game.home_hits is not none %}
-                    <div class="d-flex justify-content-end mb-1">
-                        <small class="text-muted" style="font-size:0.65rem; letter-spacing:0.5px;">
-                            <span style="width:28px;display:inline-block;text-align:center;">R</span>
-                            <span style="width:28px;display:inline-block;text-align:center;">H</span>
-                            <span style="width:28px;display:inline-block;text-align:center;">E</span>
-                        </small>
-                    </div>
-                    {% endif %}
-
-                    <!-- Away team -->
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <div class="d-flex align-items-center">
-                            <span class="team-color-dot me-1" style="background-color:{{ team_color(game.away_team_id, 'primary') }};"></span>
-                            {% if game.away_logo %}<img src="{{ game.away_logo }}" alt="" width="20" height="20" loading="lazy" decoding="async" class="me-1">{% endif %}
-                            <span class="{% if game.away_rank %}fw-bold{% endif %}">
-                                {% if game.away_rank %}<small class="text-muted">{{ game.away_rank }}</small> {% endif %}
-                                {{ game.away_team_name }}
-                            </span>
-                        </div>
-                        <div class="d-flex align-items-center">
-                            <span class="score-hero-value live-away-score">{{ game.away_score if game.away_score is not none else '-' }}</span>
-                            {% if game.away_hits is not none %}
-                            <span class="text-muted ms-1" style="width:28px;text-align:center;font-size:0.85rem;">{{ game.away_hits }}</span>
-                            <span class="text-muted" style="width:28px;text-align:center;font-size:0.85rem;">{{ game.away_errors or 0 }}</span>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <!-- Home team -->
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div class="d-flex align-items-center">
-                            <span class="team-color-dot me-1" style="background-color:{{ team_color(game.home_team_id, 'primary') }};"></span>
-                            {% if game.home_logo %}<img src="{{ game.home_logo }}" alt="" width="20" height="20" loading="lazy" decoding="async" class="me-1">{% endif %}
-                            <span class="{% if game.home_rank %}fw-bold{% endif %}">
-                                {% if game.home_rank %}<small class="text-muted">{{ game.home_rank }}</small> {% endif %}
-                                {{ game.home_team_name }}
-                            </span>
-                        </div>
-                        <div class="d-flex align-items-center">
-                            <span class="score-hero-value live-home-score">{{ game.home_score if game.home_score is not none else '-' }}</span>
-                            {% if game.home_hits is not none %}
-                            <span class="text-muted ms-1" style="width:28px;text-align:center;font-size:0.85rem;">{{ game.home_hits }}</span>
-                            <span class="text-muted" style="width:28px;text-align:center;font-size:0.85rem;">{{ game.home_errors or 0 }}</span>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <!-- Inning + prediction -->
-                    <div class="mt-2 pt-2 border-top">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <small class="text-success fw-bold live-inning">{{ game.inning_text or 'In Progress' }}</small>
-                            <div class="d-flex gap-2">
-                                {% if game.pred_winner %}
-                                {% set ens_pct = (game.pred_confidence * 100)|round(0)|int %}
-                                <small class="text-muted" title="Pre-game ensemble">
-                                    Ens: {{ ens_pct }}% {{ game.home_team_name if game.pred_winner == game.home_team_id else game.away_team_name }}
-                                </small>
-                                {% endif %}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-</div>
-{% endif %}
-
 <!-- Scheduled Games (grouped by hour bucket) -->
 {% if scheduled_games %}
 {% set ns = namespace(time_slots={}) %}
@@ -449,7 +313,7 @@
                 <button class="accordion-button {% if not loop.first %}collapsed{% endif %}" type="button"
                         data-bs-toggle="collapse" data-bs-target="#slot-{{ slot_id }}"
                         style="background:var(--bg-card);color:var(--text-primary);padding:0.6rem 1rem;font-size:0.95rem;">
-                    <span class="local-time" data-time="{{ slot if slot != 'TBD' else '' }}" data-date="{{ date_str }}">{{ slot }}</span>
+                    <span class="local-time" data-time="{{ slot if slot != 'TBD' else '' }}" data-date="{{ selected_date }}">{{ slot }}</span>
                     <span class="badge bg-secondary ms-2">{{ slot_games|length }}</span>
                 </button>
             </h2>
@@ -565,23 +429,16 @@
 </div>
 {% endif %}
 
-<!-- Completed Games (lazy loaded) -->
+<!-- Completed Games: rendered inline on quiet days, lazy loaded when live games are running -->
 {% if completed_games %}
+{% if not live_games %}
+{% include 'partials/final_scores_section.html' %}
+{% else %}
 <div class="card mb-4" id="final-scores-lazy-root" data-loaded="false" data-date="{{ selected_date }}" data-conference="{{ selected_conference or '' }}">
     <div class="card-header bg-maroon text-white d-flex justify-content-between align-items-center">
         <div>
             <i class="bi bi-check-circle"></i> Final Scores
             <span class="badge bg-light text-dark ms-2">{{ completed_games|length }}</span>
-            {% if accuracy_pct is not none %}
-            <span class="badge {% if accuracy_pct >= 55 %}bg-success{% elif accuracy_pct >= 50 %}bg-warning{% else %}bg-danger{% endif %} ms-2">
-                Ens {{ accuracy_pct }}%
-            </span>
-            {% endif %}
-            {% if nn_accuracy_pct is not none %}
-            <span class="badge {% if nn_accuracy_pct >= 55 %}bg-success{% elif nn_accuracy_pct >= 50 %}bg-warning{% else %}bg-danger{% endif %} ms-2">
-                NN {{ nn_accuracy_pct }}%
-            </span>
-            {% endif %}
         </div>
         <button type="button" class="btn btn-sm btn-light load-finals-trigger">
             Load finals
@@ -592,59 +449,42 @@
     </div>
 </div>
 {% endif %}
+{% endif %}
 
-<!-- Postponed/Canceled Games -->
+<!-- Postponed/Canceled Games (collapsed) -->
 {% if postponed_games is defined and postponed_games %}
-<div class="card mb-4">
-    <div class="card-header">
-        <i class="bi bi-x-circle"></i> Postponed / Canceled
-        <span class="badge bg-warning text-dark ms-2">{{ postponed_games|length }}</span>
-    </div>
-    <div class="card-body p-0">
-        <div class="row g-0">
-            {% for game in postponed_games %}
-            <div class="col-12 col-md-6 col-lg-4 p-2 game-card" data-game-id="{{ game.id }}" data-home-id="{{ game.home_team_id }}" data-away-id="{{ game.away_team_id }}" data-ranked="{{ 'true' if game.home_rank or game.away_rank else 'false' }}">
-                <div class="border rounded p-3 h-100 opacity-50">
-                    {% set status_text = (game.status or 'postponed') %}
-                    {% set status_key = status_text|lower %}
-                    {% set status_class = 'status-postponed' %}
-                    {% if 'cancel' in status_key %}
-                        {% set status_class = 'status-canceled' %}
-                    {% elif 'delay' in status_key %}
-                        {% set status_class = 'status-delayed' %}
-                    {% elif 'suspend' in status_key %}
-                        {% set status_class = 'status-suspended' %}
-                    {% elif 'ppd' in status_key %}
-                        {% set status_class = 'status-postponed' %}
-                    {% endif %}
-                    <div class="d-flex justify-content-between align-items-center mb-2">
-                        <small class="text-muted"><span class="local-time" data-time="{{ game.time }}" data-date="{{ game.date }}">{{ game.time or 'TBD' }}</span></small>
-                        <div class="d-flex align-items-center gap-2">
-                            <button type="button" class="btn btn-link p-0 favorite-game-toggle" data-no-card-nav="1" data-game-id="{{ game.id }}" data-home-id="{{ game.home_team_id }}" data-away-id="{{ game.away_team_id }}" data-home-name="{{ game.home_team_name }}" data-away-name="{{ game.away_team_name }}" data-date="{{ game.date }}" onclick="toggleGameFavorite(event, this)" title="Follow this game" aria-label="Follow this game">
-                                <i class="bi bi-star"></i>
-                            </button>
-                            <span class="status-pill {{ status_class }}">{{ status_text|title }}</span>
-                            {% if game.is_gm2 %}<span class="badge bg-secondary ms-1" style="font-size: 0.6rem;">GM 2</span>{% endif %}
-                        </div>
-                    </div>
-                    <div class="mb-1">
-                        {% if game.away_rank %}<span class="badge bg-maroon me-1">{{ game.away_rank }}</span>{% endif %}
-                        <a href="/team/{{ game.away_team_id }}" class="team-link">{{ game.away_team_name }}</a>
-                    </div>
-                    <div>
-                        {% if game.home_rank %}<span class="badge bg-maroon me-1">{{ game.home_rank }}</span>{% endif %}
-                        <a href="/team/{{ game.home_team_id }}" class="team-link">{{ game.home_team_name }}</a>
-                    </div>
-                </div>
-            </div>
-            {% endfor %}
+<details class="card mb-4">
+    <summary class="card-header" style="cursor:pointer;">
+        <i class="bi bi-x-circle"></i> Postponed / Canceled ({{ postponed_games|length }})
+    </summary>
+    <div class="card-body py-2">
+        {% for game in postponed_games %}
+        {% set status_text = (game.status or 'postponed') %}
+        {% set status_key = status_text|lower %}
+        {% set status_class = 'status-postponed' %}
+        {% if 'cancel' in status_key %}
+            {% set status_class = 'status-canceled' %}
+        {% elif 'delay' in status_key %}
+            {% set status_class = 'status-delayed' %}
+        {% elif 'suspend' in status_key %}
+            {% set status_class = 'status-suspended' %}
+        {% endif %}
+        <div class="d-flex justify-content-between align-items-center gap-2 py-1 {% if not loop.last %}border-bottom{% endif %}" style="font-size:0.9rem;">
+            <span class="text-truncate">
+                {% if game.away_rank %}<span class="badge bg-maroon me-1">{{ game.away_rank }}</span>{% endif %}<a href="/team/{{ game.away_team_id }}" class="team-link">{{ game.away_team_name }}</a>
+                <span class="text-muted">@</span>
+                {% if game.home_rank %}<span class="badge bg-maroon me-1">{{ game.home_rank }}</span>{% endif %}<a href="/team/{{ game.home_team_id }}" class="team-link">{{ game.home_team_name }}</a>
+                {% if game.is_gm2 %}<span class="badge bg-secondary ms-1" style="font-size: 0.6rem;">GM 2</span>{% endif %}
+            </span>
+            <span class="status-pill {{ status_class }} flex-shrink-0">{{ status_text|title }}</span>
         </div>
+        {% endfor %}
     </div>
-</div>
+</details>
 {% endif %}
 
 <!-- No Games Found -->
-{% if not completed_games and not live_with_stats and not live_espn_only and not scheduled_games %}
+{% if not completed_games and not live_games and not scheduled_games %}
 <div class="card">
     <div class="card-body text-center py-5">
         <i class="bi bi-calendar-x display-1 text-muted"></i>
@@ -731,11 +571,6 @@
 .status-live {
     background: rgba(25, 135, 84, .16);
     color: #198754;
-}
-
-.status-live-muted {
-    background: rgba(108, 117, 125, .18);
-    color: var(--text-secondary);
 }
 
 .status-scheduled {
@@ -851,10 +686,6 @@
 }
 
 .scores-page.compact-mode .situation-panel {
-    display: none !important;
-}
-
-.scores-page.compact-mode .day-summary-stats {
     display: none !important;
 }
 
@@ -993,16 +824,6 @@ function setCompactMode(enabled, persist = false) {
     if (!page || !detailedBtn || !compactBtn) return;
 
     page.classList.toggle('compact-mode', enabled);
-
-    // Default behavior: detailed mode shows model details expanded,
-    // compact mode collapses them to keep scan-speed high.
-    page.querySelectorAll('.game-secondary-details').forEach(el => {
-        if (enabled) {
-            el.removeAttribute('open');
-        } else {
-            el.setAttribute('open', 'open');
-        }
-    });
 
     detailedBtn.classList.toggle('active', !enabled);
     detailedBtn.setAttribute('aria-pressed', !enabled ? 'true' : 'false');
@@ -1186,7 +1007,7 @@ window.addEventListener('pageshow', function() {
     const POLL_INTERVAL = 60000; // 60 seconds
     const ACTIVE_DATE = '{{ selected_date }}';
     let pollTimer = null;
-    let hasLive = {{ 'true' if live_with_stats or live_espn_only else 'false' }};
+    let hasLive = {{ 'true' if live_games else 'false' }};
     let consecutiveErrors = 0;
     let evtSource = null;
 

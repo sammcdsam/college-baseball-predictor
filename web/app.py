@@ -40,6 +40,9 @@ def create_app():
     app.config['CACHE_TYPE'] = 'SimpleCache'
     app.config['CACHE_DEFAULT_TIMEOUT'] = 600  # 10 minutes
     app.config['TEMPLATES_AUTO_RELOAD'] = True
+    # Jinja indentation was 40-60% of rendered bytes on table-heavy pages
+    app.jinja_env.trim_blocks = True
+    app.jinja_env.lstrip_blocks = True
     cache = Cache(app)
     app.cache = cache  # Make accessible to blueprints
 
@@ -173,6 +176,34 @@ def register_filters(app):
         if value is None:
             return 'N/A'
         return f"+{value:.1f}%" if value > 0 else f"{value:.1f}%"
+
+    MODEL_DISPLAY_NAMES = {
+        'advanced': 'Advanced',
+        'conference': 'Conference',
+        'elo': 'Elo',
+        'ensemble': 'Ensemble',
+        'lightgbm': 'LightGBM',
+        'log5': 'Log5',
+        'meta_ensemble': 'Meta-Ensemble',
+        'neural': 'Neural Net',
+        'pear': 'PEAR',
+        'pitching': 'Pitching',
+        'poisson': 'Poisson',
+        'prior': 'Preseason Prior',
+        'pythagorean': 'Pythagorean',
+        'quality': 'Quality',
+        'rest_travel': 'Rest/Travel',
+        'upset': 'Upset',
+        'venue': 'Venue',
+        'xgboost': 'XGBoost',
+    }
+
+    @app.template_filter('model_name')
+    def model_name(value):
+        """Human-readable model name for display"""
+        if not value:
+            return value
+        return MODEL_DISPLAY_NAMES.get(value, value.replace('_', ' ').title())
 
 
 def register_error_handlers(app):

@@ -8,29 +8,20 @@ from web.services.cross_matchup import _compute_percentiles, percentile_color
 # (display_name, column, format_str, lower_is_better)
 BATTING_STATS = [
     ('AVG', 'lineup_avg', '.3f', False),
-    ('OBP', 'lineup_obp', '.3f', False),
-    ('SLG', 'lineup_slg', '.3f', False),
     ('OPS', 'lineup_ops', '.3f', False),
-    ('wOBA', 'lineup_woba', '.3f', False),
     ('wRC+', 'lineup_wrc_plus', '.0f', False),
-    ('ISO', 'lineup_iso', '.3f', False),
     ('K%', 'lineup_k_pct', '.1f%', True),
     ('BB%', 'lineup_bb_pct', '.1f%', False),
-    ('RPG', 'runs_per_game', '.1f', False),
-    ('HR/G', 'hr_per_game', '.2f', False),
-    ('BABIP', 'lineup_babip', '.3f', False),
+    ('R/G', 'runs_per_game', '.1f', False),
 ]
 
 PITCHING_STATS = [
-    ('Staff ERA', 'staff_era', '.2f', True),
-    ('Staff WHIP', 'staff_whip', '.2f', True),
-    ('Staff K/9', 'staff_k_per_9', '.1f', False),
-    ('Staff BB/9', 'staff_bb_per_9', '.1f', True),
-    ('Staff FIP', 'staff_fip', '.2f', True),
+    ('ERA', 'staff_era', '.2f', True),
+    ('WHIP', 'staff_whip', '.2f', True),
+    ('K/9', 'staff_k_per_9', '.1f', False),
+    ('FIP', 'staff_fip', '.2f', True),
     ('Rotation ERA', 'rotation_era', '.2f', True),
     ('Bullpen ERA', 'bullpen_era', '.2f', True),
-    ('Quality Arms', 'quality_arms', '.0f', False),
-    ('Shutdown Arms', 'shutdown_arms', '.0f', False),
 ]
 
 

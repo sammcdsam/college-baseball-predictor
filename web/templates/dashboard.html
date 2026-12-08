@@ -15,76 +15,60 @@
     <span class="text-muted">{{ today }}</span>
 </div>
 
-<!-- What's New (dismissible per version) -->
-<div class="card mb-4" id="whatsNewCard" style="display:none;">
-    <div class="card-header d-flex justify-content-between align-items-center" style="background: linear-gradient(135deg, var(--maroon), #2d1b4e); color:white; border:none;">
-        <span><i class="bi bi-megaphone-fill"></i> What's New</span>
-        <button class="btn btn-sm p-0" style="color:rgba(255,255,255,0.7);font-size:1.1rem;line-height:1;" onclick="dismissWhatsNew()" title="Dismiss">
-            <i class="bi bi-x-lg"></i>
-        </button>
+{% if season_recap %}
+<!-- Offseason: season recap hero -->
+<div class="card mb-4">
+    <div class="card-header bg-maroon">
+        <i class="bi bi-flag-fill"></i> {{ season_recap.season_year }} Season Wrap
     </div>
-    <div class="card-body py-3">
-        <div class="row g-3">
-            <!-- Install as App -->
-            <div class="col-12 col-md-6" id="installPrompt">
-                <div class="d-flex gap-2">
-                    <i class="bi bi-phone-fill fs-4" style="color:var(--maroon);"></i>
-                    <div>
-                        <strong>Install as App</strong>
-                        <p class="text-muted mb-1" style="font-size:0.85rem;">Add to your home screen for the best experience — live scores, push notifications, and offline support.</p>
-                        <small class="text-muted" id="installInstructions">
-                            <strong>iPhone:</strong> Tap <i class="bi bi-box-arrow-up"></i> Share → "Add to Home Screen"<br>
-                            <strong>Android:</strong> Tap <i class="bi bi-three-dots-vertical"></i> Menu → "Install App"
-                        </small>
-                    </div>
-                </div>
+    <div class="card-body">
+        <p class="mb-3">
+            Dinger followed every NCAA Division I college baseball game from
+            {{ season_recap.first_date }} through {{ season_recap.last_date }} —
+            live scores, Elo and power rankings, and {{ models_tracked }} prediction
+            models benchmarked nightly against the betting markets. Live coverage
+            returns on Opening Day of the {{ season_recap.next_season_year }} season in February.
+        </p>
+        <div class="row text-center g-3 mb-1">
+            <div class="col-6 col-md-3">
+                <div class="fs-2 fw-bold">{{ '{:,}'.format(season_recap.games) }}</div>
+                <div class="text-muted small">Games Tracked</div>
             </div>
-            <!-- Alerts -->
-            <div class="col-12 col-md-6">
-                <div class="d-flex gap-2">
-                    <i class="bi bi-bell-fill fs-4" style="color:var(--maroon);"></i>
-                    <div>
-                        <strong>Game Alerts</strong>
-                        <p class="text-muted mb-1" style="font-size:0.85rem;">Get push notifications for your team's games — live score updates, final scores, and SEC upset watch.</p>
-                        <a href="/alerts" class="btn btn-sm btn-maroon">Set Up Alerts <i class="bi bi-arrow-right"></i></a>
-                    </div>
-                </div>
+            <div class="col-6 col-md-3">
+                <div class="fs-2 fw-bold">{{ season_recap.teams }}</div>
+                <div class="text-muted small">D1 Teams</div>
             </div>
-            <!-- Recent Features -->
-            <div class="col-12">
-                <div class="border-top pt-2 mt-1">
-                    <small class="text-muted"><strong>Recent updates:</strong>
-                        Live game tracker on dashboard •
-                        Choose any D1 team •
-                        Bottom navigation bar •
-                        Pull to refresh •
-                        Win probability charts
-                    </small>
-                </div>
+            <div class="col-6 col-md-3">
+                <div class="fs-2 fw-bold">{{ models_tracked }}</div>
+                <div class="text-muted small">Prediction Models</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fs-2 fw-bold">{{ accuracy.meta_ensemble.pct }}%</div>
+                <div class="text-muted small">Meta-Ensemble Accuracy</div>
             </div>
         </div>
+        {% if season_recap.top_teams %}
+        <hr>
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <strong>Final Top 5 <span class="text-muted fw-normal">(Elo)</span></strong>
+            <a href="/rankings" class="btn btn-sm btn-outline-secondary">Full Rankings</a>
+        </div>
+        <div class="row g-2">
+            {% for t in season_recap.top_teams %}
+            <div class="col-12 col-md">
+                <a href="/team/{{ t.id }}" class="team-link d-flex align-items-center gap-2 border rounded p-2">
+                    <span class="fw-bold text-muted">{{ loop.index }}</span>
+                    <img src="{{ team_logo(t.id, 24) }}" alt="" width="24" height="24" onerror="this.style.display='none'">
+                    <span class="flex-grow-1">{{ t.name }}</span>
+                    <small class="text-muted">{{ t.rating|round(0)|int }}</small>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
     </div>
 </div>
-
-<!-- Quick Stats (compact single row) -->
-<div class="d-flex gap-2 mb-4 flex-wrap">
-    {% set live_count = todays_games|selectattr('status', 'equalto', 'in-progress')|list|length %}
-    {% set final_count = todays_games|selectattr('status', 'equalto', 'final')|list|length %}
-    {% set upcoming_count = todays_games|length - live_count - final_count %}
-    {% if live_count %}
-    <span class="badge bg-danger" style="font-size:0.8rem;">{{ live_count }} live</span>
-    {% endif %}
-    {% if upcoming_count > 0 %}
-    <span class="badge bg-secondary" style="font-size:0.8rem;">{{ upcoming_count }} upcoming</span>
-    {% endif %}
-    <span class="badge bg-secondary" style="font-size:0.8rem;">{{ stats.games_played }} played</span>
-    {% if accuracy.ensemble.pct %}
-    <span class="badge {% if accuracy.ensemble.pct >= 60 %}bg-success{% else %}bg-secondary{% endif %}" style="font-size:0.8rem;">Ens {{ accuracy.ensemble.pct }}%</span>
-    {% endif %}
-    {% if accuracy.neural.pct %}
-    <span class="badge {% if accuracy.neural.pct >= 60 %}bg-success{% else %}bg-secondary{% endif %}" style="font-size:0.8rem;">NN {{ accuracy.neural.pct }}%</span>
-    {% endif %}
-</div>
+{% endif %}
 
 <div class="row">
     <!-- Main column -->
@@ -98,7 +82,7 @@
                 <div class="row align-items-center">
                     <div class="col-md-4 text-center mb-3 mb-md-0">
                         <div class="fs-2 fw-bold">{{ featured.record.wins }}-{{ featured.record.losses }}</div>
-                        <div class="text-muted">Season Record</div>
+                        <div class="text-muted">{% if season_recap %}Final {{ season_recap.season_year }} Record{% else %}Season Record{% endif %}</div>
                         {% if featured.rank %}
                         <span class="badge bg-maroon fs-6 mt-1">#{{ featured.rank }}</span>
                         {% endif %}
@@ -107,11 +91,12 @@
                         <div class="fs-2 fw-bold">{{ featured.elo|round(0)|int }}</div>
                         <div class="text-muted">Elo Rating</div>
                     </div>
+                    {% if not season_recap %}
                     <div class="col-md-4 text-center">
                         <div class="mb-2"><strong>Last 5</strong></div>
                         <div class="d-flex justify-content-center gap-1 last5-row">
                             {% for g in featured.last_5 %}
-                            <span class="badge {% if g.won %}bg-success{% else %}bg-danger{% endif %}" 
+                            <span class="badge {% if g.won %}bg-success{% else %}bg-danger{% endif %}"
                                   title="{{ g.opponent }} {{ g.score }}">
                                 {{ 'W' if g.won else 'L' }}
                             </span>
@@ -121,6 +106,7 @@
                             {% endif %}
                         </div>
                     </div>
+                    {% endif %}
                 </div>
                 {% if featured.live_game %}
                 <hr>
@@ -207,8 +193,9 @@
         </div>
 
         <!-- Today's Games (tabbed by status, sorted by GQI) -->
+        {% if not season_recap %}
         {% set live_games = todays_games|selectattr('status', 'equalto', 'in-progress')|sort(attribute='gqi', reverse=true)|list %}
-        {% set upcoming_games = todays_games|rejectattr('status', 'equalto', 'final')|rejectattr('status', 'equalto', 'in-progress')|sort(attribute='gqi', reverse=true)|list %}
+        {% set upcoming_games = todays_games|selectattr('status', 'equalto', 'scheduled')|sort(attribute='gqi', reverse=true)|list %}
         {% set final_games = todays_games|selectattr('status', 'equalto', 'final')|sort(attribute='gqi', reverse=true)|list %}
         <div class="card">
             <div class="card-header">
@@ -338,6 +325,7 @@
             });
         })();
         </script>
+        {% endif %}
 
 
         <!-- Recent Results -->
@@ -476,49 +464,24 @@
 
     <!-- Sidebar -->
     <div class="col-lg-4">
-        <!-- Today's Best Bets (v2 Logic) -->
+        <!-- Today's Best Bets -->
+        {% if not season_recap or value_picks %}
         <div class="card">
             <div class="card-header bg-maroon">
                 <i class="bi bi-lightning-charge"></i> Today's Best Bets
-                <small class="float-end text-white-50">v2 · sorted by adjusted edge</small>
             </div>
             <div class="card-body p-0">
                 {% if value_picks %}
                 <div class="list-group list-group-flush">
                     {% for pick in value_picks %}
                     <div class="list-group-item px-3 py-3">
-                        <div class="d-flex align-items-start gap-2">
-                            <div class="flex-shrink-0">
-                                {% if pick.models_agree >= 9 %}
-                                <span style="font-size: 1.5em;">🎯</span>
-                                {% elif pick.adjusted_edge > 25 %}
-                                <span style="font-size: 1.5em;">🔥</span>
-                                {% elif pick.adjusted_edge > 15 %}
-                                <span style="font-size: 1.5em;">✅</span>
-                                {% else %}
-                                <span style="font-size: 1.5em;">👀</span>
-                                {% endif %}
-                            </div>
-                            <div class="flex-grow-1">
-                                <div class="fw-bold">
-                                    {{ pick.pick }} {{ pick.moneyline|format_odds }}
-                                    {% if pick.is_underdog %}<span class="badge bg-warning text-dark ms-1" title="Underdog (50% edge discount)">🐕</span>{% endif %}
-                                    {% if pick.models_agree >= 7 %}<span class="badge bg-primary ms-1">{{ pick.models_agree }}/{{ pick.models_total|default(12) }}</span>{% endif %}
-                                </div>
-                                <div class="small text-muted mb-1">{{ pick.game }}</div>
-                                <div class="small">
-                                    {% if pick.ensemble_confidence %}
-                                    <span class="badge bg-dark me-1">Ensemble: {{ (pick.ensemble_confidence * 100)|round(0)|int }}%</span>
-                                    {% endif %}
-                                    {% if pick.models_agree >= 9 %}
-                                    <span class="text-primary fw-bold">High consensus!</span> {{ pick.models_agree }}/{{ pick.models_total|default(12) }} models agree. <strong>{{ pick.adjusted_edge|round(1) }}% edge</strong> (DK: {{ (pick.dk_implied * 100)|round(0)|int }}%).
-                                    {% elif pick.adjusted_edge > 20 %}
-                                    <span class="text-success fw-bold">Strong value.</span> <strong>{{ pick.adjusted_edge|round(1) }}% edge</strong> (DK: {{ (pick.dk_implied * 100)|round(0)|int }}%){% if pick.is_underdog %} <span class="text-muted">(raw {{ pick.edge|round(1) }}%)</span>{% endif %}.
-                                    {% else %}
-                                    <span class="text-success">Good value.</span> <strong>{{ pick.adjusted_edge|round(1) }}% edge</strong> (DK: {{ (pick.dk_implied * 100)|round(0)|int }}%).
-                                    {% endif %}
-                                </div>
-                            </div>
+                        <div class="fw-bold">{{ pick.pick }} {{ pick.moneyline|format_odds }}</div>
+                        <div class="small text-muted mb-1">{{ pick.game }}</div>
+                        <div class="small">
+                            {% if pick.ensemble_confidence %}
+                            <span class="badge bg-dark me-1">Ensemble: {{ (pick.ensemble_confidence * 100)|round(0)|int }}%</span>
+                            {% endif %}
+                            <strong>{{ pick.adjusted_edge|round(1) }}% edge</strong> over the market line
                         </div>
                     </div>
                     {% endfor %}
@@ -526,8 +489,7 @@
                 {% else %}
                 <div class="text-center text-muted py-4">
                     <i class="bi bi-calendar-x" style="font-size: 1.5em;"></i>
-                    <p class="mt-2 mb-0">No bets meet v2 thresholds today</p>
-                    <small>8%+ favorites, 15%+ underdogs required</small>
+                    <p class="mt-2 mb-0">No qualifying bets today</p>
                 </div>
                 {% endif %}
             </div>
@@ -537,6 +499,7 @@
             </div>
             {% endif %}
         </div>
+        {% endif %}
 
         <!-- Model Snapshot -->
         <div class="card">
@@ -544,21 +507,29 @@
                 <i class="bi bi-bar-chart"></i> Model Accuracy Snapshot
             </div>
             <div class="card-body">
-                {% for name, info in all_accuracy.items() %}
-                {% if info.all_time_accuracy %}
+                {% for m in featured_models %}
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <small class="fw-bold" style="width: 80px;">{{ name[:8] }}</small>
+                    <small class="fw-bold text-truncate" style="width: 110px;" title="{{ m.name|model_name }}">{{ m.name|model_name }}</small>
                     <div class="flex-grow-1 mx-2">
                         <div class="progress" style="height: 16px;">
-                            <div class="progress-bar {% if info.all_time_accuracy > 0.55 %}bg-success{% elif info.all_time_accuracy > 0.5 %}bg-warning{% else %}bg-danger{% endif %}" 
-                                 style="width: {{ info.all_time_accuracy * 100 }}%;">
-                            </div>
+                            <div class="progress-bar bg-success" style="width: {{ m.accuracy * 100 }}%;"></div>
                         </div>
                     </div>
-                    <small>{{ (info.all_time_accuracy * 100)|round(1) }}%</small>
+                    <small>{{ (m.accuracy * 100)|round(1) }}%</small>
+                </div>
+                {% endfor %}
+                {% if home_baseline.pct %}
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <small class="text-muted text-truncate" style="width: 110px;" title="Baseline: always pick the home team">Home baseline</small>
+                    <div class="flex-grow-1 mx-2">
+                        <div class="progress" style="height: 16px;">
+                            <div class="progress-bar bg-secondary" style="width: {{ home_baseline.pct }}%;"></div>
+                        </div>
+                    </div>
+                    <small class="text-muted">{{ home_baseline.pct }}%</small>
                 </div>
                 {% endif %}
-                {% endfor %}
+                <div class="text-muted small mt-2">{{ models_tracked }} models tracked · top models statistically tied</div>
                 <div class="text-center mt-3">
                     <a href="/models" class="btn btn-sm btn-outline-secondary">Full Model Details</a>
                 </div>
@@ -566,29 +537,4 @@
         </div>
     </div>
 </div>
-{% endblock %}
-
-{% block extra_js %}
-<script>
-// What's New card — dismissible per version
-(function() {
-    var VERSION = '2026-03-03';
-    var card = document.getElementById('whatsNewCard');
-    if (!card) return;
-    var dismissed = localStorage.getItem('whatsNewDismissed');
-    if (dismissed !== VERSION) {
-        card.style.display = '';
-    }
-    // Hide install prompt if already in standalone PWA
-    if (window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches) {
-        var prompt = document.getElementById('installPrompt');
-        if (prompt) prompt.style.display = 'none';
-    }
-})();
-
-function dismissWhatsNew() {
-    localStorage.setItem('whatsNewDismissed', '2026-03-03');
-    document.getElementById('whatsNewCard').style.display = 'none';
-}
-</script>
 {% endblock %}

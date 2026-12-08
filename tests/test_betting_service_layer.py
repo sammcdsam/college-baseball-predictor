@@ -36,17 +36,28 @@ def _init_empty_betting_tables(db_path: Path):
     c.execute(
         "CREATE TABLE games ("
         "id TEXT, status TEXT, home_score INTEGER, away_score INTEGER, inning_text TEXT, "
-        "home_team_id TEXT, away_team_id TEXT)"
+        "home_team_id TEXT, away_team_id TEXT, winner_id TEXT)"
     )
     conn.commit()
     conn.close()
 
 
-def _mock_risk_preview():
-    return {'date': '2026-02-24', 'bets': [], 'rejections': [], 'error': None}
+def _patch_db(monkeypatch, db_path: Path):
+    """Point both DB entry points betting_page uses at a temp database."""
+    from web.services import betting_page
+    import scripts.database as db_module
+
+    def _new_conn():
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    monkeypatch.setattr(db_module, 'get_connection', _new_conn)
+    monkeypatch.setattr(betting_page, 'get_connection', _new_conn)
+    return _new_conn
 
 
-def test_betting_page_service_smoke(monkeypatch):
+def test_betting_page_service_smoke(monkeypatch, tmp_path):
     from web.services import betting_page
 
     sample_games = [
@@ -88,13 +99,13 @@ def test_betting_page_service_smoke(monkeypatch):
         },
     ]
 
+    db_path = tmp_path / "betting.db"
+    _init_empty_betting_tables(db_path)
+
+    _patch_db(monkeypatch, db_path)
     monkeypatch.setattr(betting_page, 'get_all_conferences', lambda: ['SEC', 'ACC', 'Big 12'])
     monkeypatch.setattr(betting_page, 'get_betting_games', lambda: [dict(g) for g in sample_games])
-    monkeypatch.setattr(
-        betting_page,
-        'analyze_games',
-        lambda: {'date': '2026-02-24', 'bets': [{'id': i} for i in range(10)], 'rejections': [1, 2]},
-    )
+    monkeypatch.setattr(betting_page, '_get_calibrator', lambda: None)
 
     ctx = betting_page.build_betting_page_context(conference='SEC')
 
@@ -102,11 +113,11 @@ def test_betting_page_service_smoke(monkeypatch):
     assert 'games' in ctx and isinstance(ctx['games'], list)
     assert 'confident_bets' in ctx and isinstance(ctx['confident_bets'], list)
     assert 'ev_bets' in ctx and isinstance(ctx['ev_bets'], list)
-    assert ctx['risk_preview']['date'] == '2026-02-24'
-    assert len(ctx['risk_preview']['bets']) == 8  # Preview cap preserved
-    assert ctx['risk_preview']['rejections'] == 2
-    assert ctx['show_experimental'] is True
     assert ctx['v2_thresholds']['ml_favorite'] == 8.0
+    # Dead experimental/risk keys removed from the visitor-facing betting context
+    for removed_key in ('risk_preview', 'risk_engine', 'show_experimental',
+                        'spreads_enabled', 'longshot_parlay', 'longshot_record'):
+        assert removed_key not in ctx
     assert all(
         g.get('home_conf') == 'SEC' or g.get('away_conf') == 'SEC'
         for g in (ctx['games'] + ctx['confident_bets'] + ctx['ev_bets'])
@@ -119,11 +130,6 @@ def test_parlay_fallback_inverts_opposite_consensus_prob_and_blocks_bad_leg(monk
 
     db_path = tmp_path / "betting.db"
     _init_empty_betting_tables(db_path)
-
-    def _new_conn():
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     sample_games = [
         {
@@ -164,10 +170,9 @@ def test_parlay_fallback_inverts_opposite_consensus_prob_and_blocks_bad_leg(monk
         },
     ]
 
-    monkeypatch.setattr(db_module, 'get_connection', _new_conn)
+    _patch_db(monkeypatch, db_path)
     monkeypatch.setattr(betting_page, 'get_all_conferences', lambda: [])
     monkeypatch.setattr(betting_page, 'get_betting_games', lambda: [dict(g) for g in sample_games])
-    monkeypatch.setattr(betting_page, 'analyze_games', _mock_risk_preview)
     monkeypatch.setattr(betting_page, '_get_calibrator', lambda: None)
 
     ctx = betting_page.build_betting_page_context()
@@ -185,11 +190,6 @@ def test_parlay_fallback_returns_empty_when_fewer_than_three_legs(monkeypatch, t
 
     db_path = tmp_path / "betting.db"
     _init_empty_betting_tables(db_path)
-
-    def _new_conn():
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     sample_games = [
         {
@@ -230,10 +230,9 @@ def test_parlay_fallback_returns_empty_when_fewer_than_three_legs(monkeypatch, t
         },
     ]
 
-    monkeypatch.setattr(db_module, 'get_connection', _new_conn)
+    _patch_db(monkeypatch, db_path)
     monkeypatch.setattr(betting_page, 'get_all_conferences', lambda: [])
     monkeypatch.setattr(betting_page, 'get_betting_games', lambda: [dict(g) for g in sample_games])
-    monkeypatch.setattr(betting_page, 'analyze_games', _mock_risk_preview)
     monkeypatch.setattr(betting_page, '_get_calibrator', lambda: None)
 
     ctx = betting_page.build_betting_page_context()
@@ -251,11 +250,6 @@ def test_parlay_fallback_builds_sane_parlay_with_three_plus_legs(monkeypatch, tm
 
     db_path = tmp_path / "betting.db"
     _init_empty_betting_tables(db_path)
-
-    def _new_conn():
-        conn = sqlite3.connect(db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     sample_games = [
         {
@@ -308,10 +302,9 @@ def test_parlay_fallback_builds_sane_parlay_with_three_plus_legs(monkeypatch, tm
         },
     ]
 
-    monkeypatch.setattr(db_module, 'get_connection', _new_conn)
+    _patch_db(monkeypatch, db_path)
     monkeypatch.setattr(betting_page, 'get_all_conferences', lambda: [])
     monkeypatch.setattr(betting_page, 'get_betting_games', lambda: [dict(g) for g in sample_games])
-    monkeypatch.setattr(betting_page, 'analyze_games', _mock_risk_preview)
     monkeypatch.setattr(betting_page, '_get_calibrator', lambda: None)
 
     ctx = betting_page.build_betting_page_context()
@@ -391,16 +384,6 @@ def _minimal_betting_context():
         'best_totals': [],
         'conferences': [],
         'selected_conference': '',
-        'risk_engine': {
-            'mode': 'fixed',
-            'bankroll': 5000.0,
-            'kelly_fraction': 0.25,
-            'min_stake': 25.0,
-            'max_stake': 250.0,
-        },
-        'risk_preview': {'date': None, 'bets': [], 'rejections': 0, 'error': None},
-        'show_experimental': True,
-        'spreads_enabled': False,
         'v2_thresholds': {
             'ml_favorite': 8.0,
             'ml_underdog': 15.0,

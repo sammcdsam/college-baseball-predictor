@@ -5,7 +5,8 @@ Models Blueprint - Model performance page
 import sys
 from pathlib import Path
 from collections import defaultdict
-from flask import Blueprint, render_template
+from datetime import datetime, timedelta
+from flask import Blueprint, redirect, render_template
 
 # Add paths for imports
 base_dir = Path(__file__).parent.parent.parent
@@ -13,272 +14,159 @@ sys.path.insert(0, str(base_dir))
 sys.path.insert(0, str(base_dir / "scripts"))
 
 from database import get_connection
-from models.compare_models import MODELS
 
-from web.helpers import get_ensemble_weights, get_model_accuracy
+from web.helpers import (FEATURED_MODELS, STRICT_PREDICTION_FILTER,
+                         get_home_baseline, get_model_accuracy)
 
 models_bp = Blueprint('models', __name__)
+
+# Short visitor-facing descriptions (display names come from the model_name filter)
+MODEL_DESCRIPTIONS = {
+    'meta_ensemble': 'XGBoost stacker combining all models',
+    'pitching': 'Starter + bullpen quality matchup',
+    'upset': 'Contrarian signal for favorite vulnerability',
+    'pear': 'External power ratings (scraped)',
+    'venue': 'Park factors, elevation, dome, travel distance',
+    'elo': 'Margin-adjusted win/loss history',
+    'quality': 'Batting + pitching quality differentials',
+    'neural': '83-feature slim neural net (v4)',
+    'rest_travel': 'Fatigue, rest days, travel distance',
+    'lightgbm': 'Gradient boosting on batting features',
+    'xgboost': 'Gradient boosting on pitching features',
+    'pythagorean': 'Run differential (RS²/RS²+RA²)',
+    'poisson': 'Run-scoring rates with weather adjustment',
+    'conference': 'Conference-adjusted win% (legacy)',
+    'advanced': 'Team quality stats (legacy)',
+    'log5': 'Bradley-Terry win% (legacy)',
+    'ensemble': 'Fixed-weight average (legacy)',
+    'prior': 'Preseason rankings (legacy)',
+}
+
+# Charts start at the v2 overhaul date — pre-overhaul data is noise
+CHART_START_DATE = '2026-02-24'
 
 
 @models_bp.route('/models/trends')
 def model_trends():
-    """Detailed model accuracy trends page"""
+    """Old trends page — merged into /models."""
+    return redirect('/models', code=301)
+
+
+def _featured_rolling_series():
+    """7-day rolling strict accuracy for the featured models only.
+
+    Returns (dates, {model_name: [pct or None aligned to dates]}).
+    Small payload by design: 4 models x ~1 point per season day.
+    """
     conn = get_connection()
     c = conn.cursor()
-    
-    # Get daily accuracy per model
-    c.execute('''
-        SELECT mp.model_name, g.date, 
+    placeholders = ','.join('?' * len(FEATURED_MODELS))
+    c.execute(f'''
+        SELECT mp.model_name, g.date,
                COUNT(*) as total,
                SUM(CASE WHEN mp.was_correct = 1 THEN 1 ELSE 0 END) as correct
         FROM model_predictions mp
         JOIN games g ON mp.game_id = g.id
         WHERE mp.was_correct IS NOT NULL
+          AND mp.model_name IN ({placeholders})
+          AND g.date >= ?
+          AND {STRICT_PREDICTION_FILTER}
         GROUP BY mp.model_name, g.date
         ORDER BY g.date
-    ''')
-    
-    daily_data = defaultdict(list)
-    for row in c.fetchall():
-        daily_data[row['model_name']].append({
-            'date': row['date'],
-            'total': row['total'],
-            'correct': row['correct'],
-            'accuracy': round(row['correct'] / row['total'] * 100, 1) if row['total'] > 0 else 0
-        })
-    
-    # Get cumulative accuracy per model
-    c.execute('''
-        SELECT mp.model_name, 
-               COUNT(*) as total,
-               SUM(CASE WHEN mp.was_correct = 1 THEN 1 ELSE 0 END) as correct
-        FROM model_predictions mp
-        WHERE mp.was_correct IS NOT NULL
-        GROUP BY mp.model_name
-        ORDER BY correct * 1.0 / total DESC
-    ''')
-    
-    cumulative = []
-    for row in c.fetchall():
-        cumulative.append({
-            'model': row['model_name'],
-            'total': row['total'],
-            'correct': row['correct'],
-            'accuracy': round(row['correct'] / row['total'] * 100, 1) if row['total'] > 0 else 0
-        })
-    
-    # Build rolling accuracy (30-game window) for chart
-    c.execute('''
-        SELECT mp.model_name, g.date, mp.was_correct
-        FROM model_predictions mp
-        JOIN games g ON mp.game_id = g.id
-        WHERE mp.was_correct IS NOT NULL
-        ORDER BY g.date, mp.id
-    ''')
-    
-    model_history = defaultdict(list)
-    for row in c.fetchall():
-        model_history[row['model_name']].append({
-            'date': row['date'],
-            'correct': row['was_correct']
-        })
-    
-    # Build daily accuracy (one point per day, not per prediction)
-    rolling_data = {}
-    for model_name, entries in model_history.items():
-        # Group entries by date
-        by_date = defaultdict(list)
-        for entry in entries:
-            by_date[entry['date']].append(entry['correct'])
-        
-        # Build daily points with cumulative and rolling (last 7 days)
-        points = []
-        cumulative_correct = 0
-        cumulative_total = 0
-        sorted_dates = sorted(by_date.keys())
-        
-        for i, date in enumerate(sorted_dates):
-            day_results = by_date[date]
-            day_correct = sum(day_results)
-            day_total = len(day_results)
-            cumulative_correct += day_correct
-            cumulative_total += day_total
-            
-            # Daily accuracy for this specific day
-            daily_acc = round(day_correct / day_total * 100, 1) if day_total > 0 else 0
-            
-            # Rolling: last 7 calendar days of daily accuracy
-            from datetime import datetime as _dt, timedelta as _td
-            cutoff = (_dt.strptime(date, '%Y-%m-%d') - _td(days=6)).strftime('%Y-%m-%d')
-            window_accs = []
-            for j in range(i, -1, -1):
-                d = sorted_dates[j]
-                if d < cutoff:
-                    break
-                d_correct = sum(by_date[d])
-                d_total = len(by_date[d])
-                if d_total > 0:
-                    window_accs.append(d_correct / d_total * 100)
-            rolling_avg = round(sum(window_accs) / len(window_accs), 1) if window_accs else 0
-            
-            points.append({
-                'date': date,
-                'daily': daily_acc,
-                'cumulative': round(cumulative_correct / cumulative_total * 100, 1),
-                'rolling': rolling_avg,
-                'games': cumulative_total,
-                'day_games': day_total
-            })
-        rolling_data[model_name] = points
-    
-    # Get dates with games
-    c.execute('''
-        SELECT DISTINCT g.date 
-        FROM model_predictions mp
-        JOIN games g ON mp.game_id = g.id
-        WHERE mp.was_correct IS NOT NULL
-        ORDER BY g.date
-    ''')
-    dates = [row['date'] for row in c.fetchall()]
+    ''', (*FEATURED_MODELS, CHART_START_DATE))
 
-    # Start charts from v2 overhaul date — pre-overhaul data is noise
-    CHART_START_DATE = '2026-02-24'
-    dates = [d for d in dates if d >= CHART_START_DATE]
-    for model_name in rolling_data:
-        rolling_data[model_name] = [p for p in rolling_data[model_name] if p['date'] >= CHART_START_DATE]
-    
+    day_stats = defaultdict(dict)  # model -> {date: (correct, total)}
+    all_dates = set()
+    for row in c.fetchall():
+        day_stats[row['model_name']][row['date']] = (row['correct'], row['total'])
+        all_dates.add(row['date'])
     conn.close()
-    
-    return render_template('model_trends.html',
-                          daily_data=daily_data,
-                          cumulative=cumulative,
-                          rolling_data=rolling_data,
-                          dates=dates)
+
+    dates = sorted(all_dates)
+    series = {}
+    for model in FEATURED_MODELS:
+        days = day_stats.get(model, {})
+        points = []
+        for date in dates:
+            if date not in days:
+                points.append(None)
+                continue
+            cutoff = (datetime.strptime(date, '%Y-%m-%d') - timedelta(days=6)).strftime('%Y-%m-%d')
+            correct = total = 0
+            for d, (day_correct, day_total) in days.items():
+                if cutoff <= d <= date:
+                    correct += day_correct
+                    total += day_total
+            points.append(round(correct / total * 100, 1) if total else None)
+        series[model] = points
+    return dates, series
 
 
 @models_bp.route('/models')
 def models():
     """Model performance page"""
-    weights = get_ensemble_weights()
     accuracy = get_model_accuracy()
+    baseline = get_home_baseline()
 
-    # Model metadata for display
-    MODEL_INFO = {
-        'meta_ensemble': {'display': 'Meta-Ensemble', 'desc': 'XGBoost stacker combining all models', 'tier': 'meta'},
-        'pitching': {'display': 'Pitching Matchup', 'desc': 'Starter + bullpen quality matchup', 'tier': 'core'},
-        'upset': {'display': 'Upset Detector', 'desc': 'Contrarian signal for favorite vulnerability', 'tier': 'core'},
-        'pear': {'display': 'PEAR Ratings', 'desc': 'External power ratings (scraped)', 'tier': 'core'},
-        'venue': {'display': 'Venue / Park', 'desc': 'Park factors, elevation, dome, travel distance', 'tier': 'core'},
-        'elo': {'display': 'Elo', 'desc': 'Margin-adjusted win/loss history', 'tier': 'core'},
-        'quality': {'display': 'Quality', 'desc': 'Batting + pitching quality differentials', 'tier': 'core'},
-        'neural': {'display': 'Neural Net', 'desc': '83-feature slim NN (v4)', 'tier': 'core'},
-        'rest_travel': {'display': 'Rest / Travel', 'desc': 'Fatigue, rest days, travel distance', 'tier': 'core'},
-        'lightgbm': {'display': 'LightGBM (Batting)', 'desc': 'Gradient boosting on batting features', 'tier': 'core'},
-        'xgboost': {'display': 'XGBoost (Pitching)', 'desc': 'Gradient boosting on pitching features', 'tier': 'core'},
-        'pythagorean': {'display': 'Pythagorean', 'desc': 'Run differential (RS²/RS²+RA²)', 'tier': 'core'},
-        'poisson': {'display': 'Poisson', 'desc': 'Run-scoring rates with weather adjustment', 'tier': 'core'},
-        # Legacy models (still in DB but not in current meta-ensemble)
-        'conference': {'display': 'Conference', 'desc': 'Conference-adjusted win% (legacy)', 'tier': 'legacy'},
-        'advanced': {'display': 'Advanced', 'desc': 'Team quality stats (legacy)', 'tier': 'legacy'},
-        'log5': {'display': 'Log5', 'desc': 'Bradley-Terry win% (legacy)', 'tier': 'legacy'},
-        'ensemble': {'display': 'Static Ensemble', 'desc': 'Fixed-weight average (legacy)', 'tier': 'legacy'},
-        'prior': {'display': 'Prior / Preseason', 'desc': 'Preseason rankings (legacy)', 'tier': 'legacy'},
-    }
-
-    # Combine weights and accuracy (include models with accuracy but not in ensemble)
-    model_data = []
-    all_model_names = set(weights.keys()) | set(accuracy.keys())
-    for name in all_model_names:
-        info = MODEL_INFO.get(name, {'display': name, 'desc': '', 'tier': 'unknown'})
-        data = {
+    # Strict (pregame, non-backfill) accuracy is the only honest number here —
+    # raw all-time accuracy is inflated by leaked backfill rows.
+    def strict_row(name):
+        acc = accuracy.get(name) or {}
+        pct = acc.get('strict_all_time_accuracy')
+        if pct is None:
+            return None
+        return {
             'name': name,
-            'display_name': info['display'],
-            'description': info['desc'],
-            'tier': info['tier'],
-            'weight': weights.get(name, 0),
-            'weight_pct': weights.get(name, 0) * 100,
-            'independent': name not in weights
+            'description': MODEL_DESCRIPTIONS.get(name, ''),
+            'pct': round(pct * 100, 1),
+            'games': acc.get('strict_all_time_predictions') or 0,
         }
-        if name in accuracy:
-            data['accuracy'] = accuracy[name]
-        model_data.append(data)
 
-    # Sort: meta first, then core by accuracy, then legacy
-    tier_order = {'meta': 0, 'core': 1, 'legacy': 2, 'unknown': 3}
-    model_data.sort(key=lambda x: (
-        tier_order.get(x['tier'], 3),
-        -(x.get('accuracy', {}).get('all_time_accuracy', 0) or 0)
-    ))
+    # Featured top cluster — statistically tied, keep fixed order (no ranking)
+    featured = [row for row in (strict_row(n) for n in FEATURED_MODELS) if row]
 
-    # Get weight history from DB (if exists)
+    # Full list for the collapsed section; omit models lacking strict data
+    all_models = sorted(
+        (row for row in (strict_row(n) for n in accuracy) if row),
+        key=lambda r: (-r['pct'], -r['games'])
+    )
+
+    chart_dates, rolling_series = _featured_rolling_series()
+
+    # Totals (O/U) accuracy
     conn = get_connection()
     c = conn.cursor()
     try:
         c.execute('''
-            SELECT * FROM ensemble_weights_history
-            ORDER BY recorded_at DESC
-            LIMIT 100
-        ''')
-        weight_history = [dict(row) for row in c.fetchall()]
-    except:
-        weight_history = []
-    conn.close()
-
-    # Get prediction log (if exists)
-    conn = get_connection()
-    c = conn.cursor()
-    try:
-        c.execute('''
-            SELECT p.*, g.home_score, g.away_score, g.status,
-                   ht.name as home_team_name, at.name as away_team_name
-            FROM predictions p
-            LEFT JOIN games g ON p.game_id = g.id
-            LEFT JOIN teams ht ON g.home_team_id = ht.id
-            LEFT JOIN teams at ON g.away_team_id = at.id
-            ORDER BY p.predicted_at DESC
-            LIMIT 50
-        ''')
-        prediction_log = [dict(row) for row in c.fetchall()]
-    except:
-        prediction_log = []
-
-    # Get runs ensemble weights
-    try:
-        import models.runs_ensemble as runs_ens
-        runs_weights = runs_ens.get_weights()
-    except:
-        runs_weights = {}
-
-    # Get totals prediction accuracy
-    try:
-        c.execute('''
-            SELECT 
+            SELECT
                 COUNT(*) as total,
                 SUM(CASE WHEN was_correct = 1 THEN 1 ELSE 0 END) as correct,
                 SUM(CASE WHEN was_correct = 0 THEN 1 ELSE 0 END) as incorrect
             FROM totals_predictions
             WHERE was_correct IS NOT NULL
             AND prediction IS NOT NULL AND prediction != ''
+            AND model_name = 'runs_ensemble'
         ''')
         totals_overall = dict(c.fetchone())
 
         # By type
         c.execute('''
-            SELECT 
+            SELECT
                 prediction,
                 COUNT(*) as total,
                 SUM(CASE WHEN was_correct = 1 THEN 1 ELSE 0 END) as correct
             FROM totals_predictions
             WHERE was_correct IS NOT NULL
             AND prediction IS NOT NULL AND prediction != '' AND prediction != 'N/A'
+            AND model_name = 'runs_ensemble'
             GROUP BY prediction
         ''')
         totals_by_type = [dict(row) for row in c.fetchall()]
 
         # By edge bucket
         c.execute('''
-            SELECT 
-                CASE 
+            SELECT
+                CASE
                     WHEN edge_pct >= 30 THEN '30%+'
                     WHEN edge_pct >= 20 THEN '20-30%'
                     WHEN edge_pct >= 10 THEN '10-20%'
@@ -289,6 +177,7 @@ def models():
             FROM totals_predictions
             WHERE was_correct IS NOT NULL
             AND prediction IS NOT NULL AND prediction != '' AND prediction != 'N/A'
+            AND model_name = 'runs_ensemble'
             GROUP BY edge_bucket
             ORDER BY MIN(edge_pct) DESC
         ''')
@@ -296,7 +185,7 @@ def models():
 
         # No-line games: MAE stats for games without a betting line
         c.execute('''
-            SELECT 
+            SELECT
                 COUNT(*) as total,
                 ROUND(AVG(ABS(projected_total - actual_total)), 2) as mae,
                 ROUND(AVG(projected_total), 1) as avg_projected,
@@ -308,10 +197,10 @@ def models():
         ''')
         totals_no_line = dict(c.fetchone())
 
-        # Recent totals predictions
+        # Sample totals predictions (2026 season)
         c.execute('''
-            SELECT tp.prediction, tp.over_under_line, tp.projected_total, tp.edge_pct,
-                   tp.actual_total, tp.was_correct,
+            SELECT g.date, tp.prediction, tp.over_under_line, tp.projected_total,
+                   tp.edge_pct, tp.actual_total, tp.was_correct,
                    ht.name as home_name, at.name as away_name
             FROM totals_predictions tp
             JOIN games g ON tp.game_id = g.id
@@ -324,99 +213,16 @@ def models():
             LIMIT 10
         ''')
         recent_totals = [dict(row) for row in c.fetchall()]
-
-        # MAE per totals model
-        c.execute('''
-            SELECT 
-                tp.model_name,
-                COUNT(*) as n,
-                ROUND(AVG(ABS(tp.projected_total - (g.home_score + g.away_score))), 2) as mae,
-                ROUND(AVG(tp.projected_total), 1) as avg_predicted,
-                ROUND(AVG(g.home_score + g.away_score), 1) as avg_actual
-            FROM totals_predictions tp
-            JOIN games g ON tp.game_id = g.id
-            WHERE g.status = 'final'
-              AND g.home_score IS NOT NULL AND g.away_score IS NOT NULL
-            GROUP BY tp.model_name
-            ORDER BY mae ASC
-        ''')
-        totals_mae_by_model = [dict(row) for row in c.fetchall()]
-
-        # O/U split per model
-        c.execute('''
-            SELECT 
-                model_name,
-                prediction,
-                COUNT(*) as total,
-                SUM(CASE WHEN was_correct = 1 THEN 1 ELSE 0 END) as correct,
-                ROUND(100.0 * SUM(was_correct) / COUNT(*), 1) as hit_rate
-            FROM totals_predictions
-            WHERE was_correct IS NOT NULL
-              AND prediction IN ('OVER', 'UNDER')
-            GROUP BY model_name, prediction
-            ORDER BY model_name, prediction
-        ''')
-        totals_ou_split = [dict(row) for row in c.fetchall()]
-
-        # Weekly (7-day) MAE per totals model
-        c.execute('''
-            SELECT
-                tp.model_name,
-                COUNT(*) as n,
-                ROUND(AVG(ABS(tp.projected_total - (g.home_score + g.away_score))), 2) as mae
-            FROM totals_predictions tp
-            JOIN games g ON tp.game_id = g.id
-            WHERE g.status = 'final'
-              AND g.home_score IS NOT NULL AND g.away_score IS NOT NULL
-              AND g.date >= date('now', '-7 days')
-            GROUP BY tp.model_name
-            ORDER BY mae ASC
-        ''')
-        totals_mae_weekly = {row['model_name']: {'n': row['n'], 'mae': row['mae']} for row in c.fetchall()}
-
-        # Weekly O/U split per model
-        c.execute('''
-            SELECT
-                model_name,
-                COUNT(*) as total,
-                SUM(CASE WHEN was_correct = 1 THEN 1 ELSE 0 END) as correct,
-                ROUND(100.0 * SUM(was_correct) / COUNT(*), 1) as hit_rate
-            FROM totals_predictions tp
-            JOIN games g ON tp.game_id = g.id
-            WHERE tp.was_correct IS NOT NULL
-              AND tp.prediction IN ('OVER', 'UNDER')
-              AND g.date >= date('now', '-7 days')
-            GROUP BY model_name
-            ORDER BY model_name
-        ''')
-        totals_weekly_ou = {row['model_name']: {'total': row['total'], 'correct': row['correct'], 'hit_rate': row['hit_rate']} for row in c.fetchall()}
     except Exception:
         totals_overall = {'total': 0, 'correct': 0, 'incorrect': 0}
         totals_by_type = []
         totals_by_edge = []
         totals_no_line = {'total': 0, 'mae': 0, 'avg_projected': 0, 'avg_actual': 0}
         recent_totals = []
-        totals_mae_by_model = []
-        totals_ou_split = []
-        totals_mae_weekly = {}
-        totals_weekly_ou = {}
-
-    # Calibration report (if available)
-    try:
-        c.execute('''
-            SELECT model_name, a, b, n_samples, updated_at
-            FROM model_calibration
-            ORDER BY model_name
-        ''')
-        calibration_report = [dict(row) for row in c.fetchall()]
-    except Exception:
-        calibration_report = []
-
     conn.close()
 
-    # Meta-ensemble feature importance + accuracy
+    # Meta-ensemble feature importance
     meta_feature_importance = {}
-    meta_accuracy = {}
     meta_training_size = 0
     try:
         from models.meta_ensemble import MetaEnsemble
@@ -433,105 +239,19 @@ def models():
     except Exception:
         pass
 
-    # Meta-ensemble accuracy from model_predictions
-    try:
-        conn_meta = get_connection()
-        cm = conn_meta.cursor()
-        cm.execute('''
-            SELECT model_name,
-                COUNT(*) as total,
-                SUM(CASE WHEN was_correct = 1 THEN 1 ELSE 0 END) as correct,
-                ROUND(100.0 * SUM(CASE WHEN was_correct = 1 THEN 1 ELSE 0 END) / COUNT(*), 1) as accuracy
-            FROM model_predictions
-            WHERE was_correct IS NOT NULL
-            GROUP BY model_name
-            ORDER BY accuracy DESC
-        ''')
-        meta_accuracy = {row['model_name']: {
-            'total': row['total'], 'correct': row['correct'], 'accuracy': row['accuracy']
-        } for row in cm.fetchall()}
-        conn_meta.close()
-    except Exception:
-        pass
-
-    # Rolling accuracy data for chart
-    conn3 = get_connection()
-    c3 = conn3.cursor()
-    c3.execute('''
-        SELECT mp.model_name, g.date, mp.was_correct
-        FROM model_predictions mp
-        JOIN games g ON mp.game_id = g.id
-        WHERE mp.was_correct IS NOT NULL
-        ORDER BY g.date, mp.id
-    ''')
-
-    # Build rolling accuracy (window=30) per model
-    model_history = defaultdict(list)
-    for row in c3.fetchall():
-        model_history[row['model_name']].append({
-            'date': row['date'],
-            'correct': row['was_correct']
-        })
-
-    rolling_data = {}
-    for model_name, entries in model_history.items():
-        # Group by date for per-day accuracy
-        by_date = defaultdict(list)
-        for entry in entries:
-            by_date[entry['date']].append(entry['correct'])
-        
-        points = []
-        sorted_dates = sorted(by_date.keys())
-        for i, date in enumerate(sorted_dates):
-            day_results = by_date[date]
-            day_acc = sum(day_results) / len(day_results) * 100 if day_results else 0
-            
-            # 7 calendar day rolling average of daily accuracies
-            from datetime import datetime as _dt, timedelta as _td
-            cutoff = (_dt.strptime(date, '%Y-%m-%d') - _td(days=6)).strftime('%Y-%m-%d')
-            window_accs = []
-            for j in range(i, -1, -1):
-                d = sorted_dates[j]
-                if d < cutoff:
-                    break
-                d_res = by_date[d]
-                if d_res:
-                    window_accs.append(sum(d_res) / len(d_res) * 100)
-            rolling_avg = sum(window_accs) / len(window_accs) if window_accs else 0
-            
-            points.append({
-                'date': date,
-                'accuracy': round(rolling_avg, 1),
-                'daily': round(day_acc, 1),
-                'games': len(day_results)
-            })
-        rolling_data[model_name] = points
-    conn3.close()
-
-    # Filter calibration: only show if any model has non-default values
-    has_active_calibration = any(
-        abs(r.get('a', 1.0) - 1.0) > 0.001 or abs(r.get('b', 0.0)) > 0.001
-        for r in calibration_report
-    )
+    meta_strict = accuracy.get('meta_ensemble') or {}
 
     return render_template('models.html',
-                          model_data=model_data,
-                          weights=weights,
-                          weight_history=weight_history,
-                          prediction_log=prediction_log,
-                          runs_weights=runs_weights,
+                          featured=featured,
+                          baseline=baseline,
+                          all_models=all_models,
+                          chart_dates=chart_dates,
+                          rolling_series=rolling_series,
                           totals_overall=totals_overall,
                           totals_by_type=totals_by_type,
                           totals_by_edge=totals_by_edge,
                           totals_no_line=totals_no_line,
                           recent_totals=recent_totals,
-                          totals_mae_by_model=totals_mae_by_model,
-                          totals_ou_split=totals_ou_split,
-                          totals_mae_weekly=totals_mae_weekly,
-                          totals_weekly_ou=totals_weekly_ou,
-                          rolling_data=rolling_data,
-                          calibration_report=calibration_report,
-                          has_active_calibration=has_active_calibration,
                           meta_feature_importance=meta_feature_importance,
-                          meta_accuracy=meta_accuracy,
-                          meta_training_size=meta_training_size)
+                          meta_training_size=meta_training_size,
+                          meta_strict=meta_strict)

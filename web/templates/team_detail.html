@@ -60,25 +60,13 @@
                 {% if team.sams_rpi %}
                 <hr class="my-2">
                 <div class="row text-center">
-                    <div class="col-3">
+                    <div class="col-6">
                         <div class="h5 mb-0" style="color: var(--maroon);">#{{ team.sams_rank }}</div>
                         <small class="text-muted">RPI Rank</small>
                     </div>
-                    <div class="col-3">
+                    <div class="col-6">
                         <div class="h5 mb-0">{{ team.sams_rpi|round(4) }}</div>
                         <small class="text-muted">RPI</small>
-                    </div>
-                    <div class="col-2">
-                        <div class="h6 mb-0">{{ team.rpi_wp|round(3) }}</div>
-                        <small class="text-muted">WP</small>
-                    </div>
-                    <div class="col-2">
-                        <div class="h6 mb-0">{{ team.rpi_owp|round(3) }}</div>
-                        <small class="text-muted">OWP</small>
-                    </div>
-                    <div class="col-2">
-                        <div class="h6 mb-0">{{ team.rpi_oowp|round(3) }}</div>
-                        <small class="text-muted">OOWP</small>
                     </div>
                 </div>
                 {% endif %}
@@ -153,38 +141,6 @@
 <div class="row">
     <!-- Left Column -->
     <div class="col-lg-8">
-        <!-- Recent Form -->
-        {% if recent_form %}
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-graph-up"></i> Recent Form (Last {{ recent_form|length }} Games)
-            </div>
-            <div class="card-body">
-                <div class="d-flex gap-2 flex-wrap">
-                    {% for game in recent_form %}
-                    {% set is_home = game.home_team_id == team.id %}
-                    {% set has_scores = game.home_score is not none and game.away_score is not none %}
-                    {% set won = (game.winner_id == team.id) if game.winner_id else ((game.home_score > game.away_score) if (has_scores and is_home) else ((game.away_score > game.home_score) if has_scores else false)) %}
-                    {% set opponent = game.away_team_name if is_home else game.home_team_name %}
-                    {% if game.status == 'final' and game.home_score is not none and game.away_score is not none and game.winner_id %}
-                    {% set our_score = [game.home_score, game.away_score]|max if won else [game.home_score, game.away_score]|min %}
-                    {% set their_score = [game.home_score, game.away_score]|min if won else [game.home_score, game.away_score]|max %}
-                    {% else %}
-                    {% set our_score = game.home_score if is_home else game.away_score %}
-                    {% set their_score = game.away_score if is_home else game.home_score %}
-                    {% endif %}
-                    
-                    <div class="text-center p-2 rounded {% if won %}bg-success text-white{% else %}bg-danger text-white{% endif %}"
-                         style="min-width: 60px;" title="{{ 'W' if won else 'L' }} vs {{ opponent }} {{ our_score }}-{{ their_score }}">
-                        <div class="fw-bold">{{ 'W' if won else 'L' }}</div>
-                        <small>{{ our_score }}-{{ their_score }}</small>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-        </div>
-        {% endif %}
-
         <!-- Full Schedule -->
         <div class="card">
             <div class="card-header">
@@ -294,8 +250,6 @@
                                     <tr>
                                         <th>#</th>
                                         <th>Name</th>
-                                        <th>Pos</th>
-                                        <th>Yr</th>
                                         <th class="text-end">AVG</th>
                                         <th class="text-end">OPS</th>
                                         <th class="text-end">G</th>
@@ -306,12 +260,6 @@
                                         <th class="text-end">BB</th>
                                         <th class="text-end">SO</th>
                                         <th class="text-end">SB</th>
-                                        <th class="text-end text-info">wRC+</th>
-                                        <th class="text-end text-info">wOBA</th>
-                                        <th class="text-end text-info">ISO</th>
-                                        <th class="text-end text-info">BABIP</th>
-                                        <th class="text-end text-info">K%</th>
-                                        <th class="text-end text-info">BB%</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -319,8 +267,6 @@
                                     <tr>
                                         <td>{{ player.number or '' }}</td>
                                         <td>{{ player.name }}</td>
-                                        <td><small>{{ player.position or '' }}</small></td>
-                                        <td><small>{{ player.year or '' }}</small></td>
                                         <td class="text-end">{{ '%.3f'|format(player.batting_avg) if player.batting_avg else '.000' }}</td>
                                         <td class="text-end">{{ '%.3f'|format(player.ops) if player.ops else '.000' }}</td>
                                         <td class="text-end">{{ player.games or 0 }}</td>
@@ -331,12 +277,6 @@
                                         <td class="text-end">{{ player.walks or 0 }}</td>
                                         <td class="text-end">{{ player.strikeouts or 0 }}</td>
                                         <td class="text-end">{{ player.stolen_bases or 0 }}</td>
-                                        <td class="text-end text-info">{{ '%d'|format(player.wrc_plus) if player.wrc_plus is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.3f'|format(player.woba) if player.woba is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.3f'|format(player.iso) if player.iso is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.3f'|format(player.babip) if player.babip is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.1f'|format(player.k_pct * 100) if player.k_pct is not none else '' }}{{ '%' if player.k_pct is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.1f'|format(player.bb_pct * 100) if player.bb_pct is not none else '' }}{{ '%' if player.bb_pct is not none else '' }}</td>
                                     </tr>
                                     {% endfor %}
                                 </tbody>
@@ -354,7 +294,6 @@
                                     <tr>
                                         <th>#</th>
                                         <th>Name</th>
-                                        <th>Yr</th>
                                         <th class="text-end">W-L</th>
                                         <th class="text-end">ERA</th>
                                         <th class="text-end">WHIP</th>
@@ -364,12 +303,6 @@
                                         <th class="text-end">K</th>
                                         <th class="text-end">K/9</th>
                                         <th class="text-end">SV</th>
-                                        <th class="text-end text-info">FIP</th>
-                                        <th class="text-end text-info">xFIP</th>
-                                        <th class="text-end text-info">SIERA</th>
-                                        <th class="text-end text-info">K%</th>
-                                        <th class="text-end text-info">BB%</th>
-                                        <th class="text-end text-info">BABIP</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -377,7 +310,6 @@
                                     <tr>
                                         <td>{{ player.number or '' }}</td>
                                         <td>{{ player.name }}</td>
-                                        <td><small>{{ player.year or '' }}</small></td>
                                         <td class="text-end">{{ player.wins or 0 }}-{{ player.losses or 0 }}</td>
                                         <td class="text-end">{{ '%.2f'|format(player.era) if player.era else '0.00' }}</td>
                                         <td class="text-end">{{ '%.2f'|format(player.whip) if player.whip else '0.00' }}</td>
@@ -387,12 +319,6 @@
                                         <td class="text-end">{{ player.strikeouts_pitched or 0 }}</td>
                                         <td class="text-end">{{ '%.1f'|format(player.k_per_9) if player.k_per_9 else '0.0' }}</td>
                                         <td class="text-end">{{ player.saves or 0 }}</td>
-                                        <td class="text-end text-info">{{ '%.2f'|format(player.fip) if player.fip is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.2f'|format(player.xfip) if player.xfip is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.2f'|format(player.siera) if player.siera is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.1f'|format(player.k_pct_pitch * 100) if player.k_pct_pitch is not none else '' }}{{ '%' if player.k_pct_pitch is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.1f'|format(player.bb_pct_pitch * 100) if player.bb_pct_pitch is not none else '' }}{{ '%' if player.bb_pct_pitch is not none else '' }}</td>
-                                        <td class="text-end text-info">{{ '%.3f'|format(player.babip_pitch) if player.babip_pitch is not none else '' }}</td>
                                     </tr>
                                     {% endfor %}
                                 </tbody>
@@ -463,47 +389,7 @@
                 <i class="bi bi-graph-up-arrow"></i> Elo Rating
             </div>
             <div class="card-body">
-                <div class="text-center mb-3">
-                    <div class="display-5 fw-bold" style="color: var(--maroon);">
-                        {{ (team.elo_rating or 1500)|round(0)|int }}
-                    </div>
-                    <small class="text-muted">Current Rating</small>
-                </div>
                 <canvas id="eloChart" height="150"></canvas>
-            </div>
-        </div>
-        {% endif %}
-
-        <!-- Assumed Lineup -->
-        {% if team.assumed_lineup %}
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-list-ol"></i> Assumed Lineup
-                <small class="text-muted float-end">by AB</small>
-            </div>
-            <div class="card-body p-0">
-                <table class="table table-sm mb-0">
-                    <thead>
-                        <tr>
-                            <th style="width: 25px;" class="text-center">#</th>
-                            <th>Player</th>
-                            <th class="text-center">Pos</th>
-                            <th class="text-end">AVG</th>
-                            <th class="text-end">OPS</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for p in team.assumed_lineup %}
-                        <tr>
-                            <td class="text-center text-muted">{{ loop.index }}</td>
-                            <td>{{ p.name }}</td>
-                            <td class="text-center"><small>{{ p.position or '—' }}</small></td>
-                            <td class="text-end">{{ '%.3f'|format(p.batting_avg) if p.batting_avg else '.000' }}</td>
-                            <td class="text-end">{{ '%.3f'|format(p.ops) if p.ops else '.000' }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
             </div>
         </div>
         {% endif %}
@@ -521,27 +407,6 @@
                         <tr>
                             <td>{{ s.starter_name or 'TBD' }}</td>
                             <td class="text-end text-muted"><small>{{ s.date }} {{ s.location }} {{ s.opponent }}</small></td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        {% endif %}
-
-        <!-- Recent Starters -->
-        {% if team.recent_starters %}
-        <div class="card">
-            <div class="card-header">
-                <i class="bi bi-clock-history"></i> Recent Starters
-            </div>
-            <div class="card-body p-0">
-                <table class="table table-sm mb-0">
-                    <tbody>
-                        {% for s in team.recent_starters %}
-                        <tr>
-                            <td>{{ s.starting_pitcher }}</td>
-                            <td class="text-end text-muted"><small>{{ s.game_date }} vs {{ s.opponent }}</small></td>
                         </tr>
                         {% endfor %}
                     </tbody>

@@ -378,7 +378,7 @@ class TestNotificationOptions:
         with patch('notifications.ensure_tables'), \
              patch('notifications.send_team_notification') as send_team, \
              patch('notifications.send_game_notification') as send_game:
-            # Baseline state (startup) should not alert.
+            # Baseline state (startup) sends game_start to both teams, nothing else.
             poller._check_notifications('2026-02-26_byu_washington-state', {
                 'inning': 1,
                 'inning_half': 'top',
@@ -386,8 +386,9 @@ class TestNotificationOptions:
                 'visitor_score': 0,
                 'inning_display': 'Top 1st',
             })
-            send_team.assert_not_called()
+            assert [c.args[1] for c in send_team.call_args_list] == ['game_start', 'game_start']
             send_game.assert_not_called()
+            send_team.reset_mock()
 
             # Score change in same half should trigger instant score_change alerts.
             poller._check_notifications('2026-02-26_byu_washington-state', {

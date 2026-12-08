@@ -35,21 +35,23 @@ def test_format_value_2f():
 
 def _make_batting_rows():
     """Three fake batting rows for testing."""
+    # Columns: lineup_avg, lineup_ops, lineup_wrc_plus, lineup_k_pct, lineup_bb_pct, runs_per_game
     bat_cols = ['team_id'] + [col for _, col, _, _ in BATTING_STATS]
     return [
-        dict(zip(bat_cols, ['team_a', .310, .410, .520, .930, .395, 130, .210, 16.0, 12.0, 8.0, 1.8, .320])),
-        dict(zip(bat_cols, ['team_b', .250, .330, .380, .710, .310, 85, .130, 26.0, 7.0, 4.5, 0.6, .290])),
-        dict(zip(bat_cols, ['team_c', .275, .360, .440, .800, .345, 105, .165, 21.0, 9.5, 6.0, 1.1, .305])),
+        dict(zip(bat_cols, ['team_a', .310, .930, 130, 16.0, 12.0, 8.0])),
+        dict(zip(bat_cols, ['team_b', .250, .710, 85, 26.0, 7.0, 4.5])),
+        dict(zip(bat_cols, ['team_c', .275, .800, 105, 21.0, 9.5, 6.0])),
     ]
 
 
 def _make_pitching_rows():
     """Three fake pitching rows for testing."""
+    # Columns: staff_era, staff_whip, staff_k_per_9, staff_fip, rotation_era, bullpen_era
     pitch_cols = ['team_id'] + [col for _, col, _, _ in PITCHING_STATS]
     return [
-        dict(zip(pitch_cols, ['team_a', 2.80, 1.05, 10.5, 2.3, 3.00, 2.50, 3.20, 6, 3])),
-        dict(zip(pitch_cols, ['team_b', 5.20, 1.55, 6.8, 4.5, 5.40, 5.00, 5.50, 2, 0])),
-        dict(zip(pitch_cols, ['team_c', 3.90, 1.28, 8.5, 3.3, 4.10, 3.70, 4.20, 4, 1])),
+        dict(zip(pitch_cols, ['team_a', 2.80, 1.05, 10.5, 3.00, 2.50, 3.20])),
+        dict(zip(pitch_cols, ['team_b', 5.20, 1.55, 6.8, 5.40, 5.00, 5.50])),
+        dict(zip(pitch_cols, ['team_c', 3.90, 1.28, 8.5, 4.10, 3.70, 4.20])),
     ]
 
 
@@ -79,22 +81,22 @@ def test_build_percentile_list_lower_is_better():
 
 
 def test_build_percentile_list_pitching_lower_is_better():
-    """Staff ERA uses lower-is-better: lowest ERA gets highest percentile."""
+    """ERA uses lower-is-better: lowest ERA gets highest percentile."""
     rows = _make_pitching_rows()
     block_a = _build_percentile_list(rows[0], rows, PITCHING_STATS)
     block_b = _build_percentile_list(rows[1], rows, PITCHING_STATS)
-    era_a = next(s for s in block_a if s['name'] == 'Staff ERA')
-    era_b = next(s for s in block_b if s['name'] == 'Staff ERA')
+    era_a = next(s for s in block_a if s['name'] == 'ERA')
+    era_b = next(s for s in block_b if s['name'] == 'ERA')
     assert era_a['percentile'] > era_b['percentile']
 
 
 def test_build_percentile_list_skips_none():
     """Stats with None values are skipped."""
     rows = _make_batting_rows()
-    rows[0]['lineup_babip'] = None
+    rows[0]['runs_per_game'] = None
     result = _build_percentile_list(rows[0], rows, BATTING_STATS)
     names = [s['name'] for s in result]
-    assert 'BABIP' not in names
+    assert 'R/G' not in names
 
 
 # ── get_team_percentiles (with mock DB) ──

@@ -5,9 +5,10 @@ Debug Blueprint - Debug tools and bug reporting
 import sys
 import json
 import sqlite3
+from functools import wraps
 from pathlib import Path
 from datetime import datetime, timedelta
-from flask import Blueprint, render_template, request, jsonify
+from flask import Blueprint, render_template, request, jsonify, abort
 
 # Add paths for imports
 base_dir = Path(__file__).parent.parent.parent
@@ -18,8 +19,24 @@ from database import get_connection
 
 debug_bp = Blueprint('debug', __name__)
 
+# Headers set by the proxy (Cloudflare/nginx) on external requests.
+# Gunicorn binds 127.0.0.1, so remote_addr is useless — the presence of any
+# of these headers is the reliable signal that a request came from outside.
+PROXY_HEADERS = ('X-Forwarded-For', 'CF-Connecting-IP', 'X-Real-IP')
+
+
+def local_only(f):
+    """404 any request that arrived through the proxy (i.e. from the internet)."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if any(request.headers.get(h) for h in PROXY_HEADERS):
+            abort(404)
+        return f(*args, **kwargs)
+    return wrapper
+
 
 @debug_bp.route('/debug')
+@local_only
 def debug():
     conn = get_connection()
     c = conn.cursor()
@@ -176,6 +193,7 @@ def debug():
 
 
 @debug_bp.route('/api/debug/flag', methods=['POST'])
+@local_only
 def api_debug_flag():
     """Flag a team as correct/incorrect for review."""
     data = request.get_json()
@@ -238,6 +256,7 @@ def api_bug_report():
 
 
 @debug_bp.route('/api/bug-report/<int:bug_id>', methods=['PATCH'])
+@local_only
 def api_bug_update(bug_id):
     """Update bug report status."""
     data = request.get_json()
@@ -262,6 +281,7 @@ def api_bug_update(bug_id):
 
 
 @debug_bp.route('/debug/model-testing')
+@local_only
 def model_testing():
     """Live model testing — re-run models against today's (or any date's) final results."""
     from models.predictor_db import Predictor

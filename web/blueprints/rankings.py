@@ -3,6 +3,7 @@ Rankings Blueprint - Rankings and standings pages
 """
 
 import sys
+from datetime import datetime
 from pathlib import Path
 from flask import Blueprint, render_template, request, current_app
 
@@ -23,10 +24,9 @@ def rankings():
     """Rankings page"""
     conference = request.args.get('conference', '')
     selected_date = request.args.get('week', '')
-    featured_team_id = request.args.get('team', 'mississippi-state')
 
     cache = current_app.cache
-    cache_key = f'rankings:{conference}:{selected_date}:{featured_team_id}'
+    cache_key = f'rankings:{conference}:{selected_date}'
     cached = cache.get(cache_key)
     if cached:
         return cached
@@ -95,8 +95,6 @@ def rankings():
     # Model Power Rankings
     power_rankings = []
     power_rankings_date = None
-    power_model_detail = {}  # {team_id: {model_name: {avg_win_prob, model_rank}}}
-    power_model_names = []   # ordered list of model names for display
     try:
         conn3 = get_connection()
         c3 = conn3.cursor()
@@ -116,45 +114,14 @@ def rankings():
             c3.execute(pr_query, pr_params)
             power_rankings = [dict(r) for r in c3.fetchall()]
 
-            # Add records, AP rank, and Elo rank
+            # Add records and AP rank
             ap_rank_map = {t['id']: t.get('rank') or t.get('current_rank') for t in top_25}
-            elo_rank_map = {t['team_id']: t['elo_rank'] for t in elo_top_25}
 
             for pr in power_rankings:
                 record = get_team_record(pr['team_id'])
                 pr['wins'] = record['wins']
                 pr['losses'] = record['losses']
                 pr['ap_rank'] = ap_rank_map.get(pr['team_id'])
-                pr['elo_rank'] = elo_rank_map.get(pr['team_id'])
-
-            # Load per-model detail scores
-            c3.execute('''
-                SELECT team_id, model_name, avg_win_prob, model_rank
-                FROM power_rankings_detail
-                WHERE date = ?
-            ''', (power_rankings_date,))
-            for row in c3.fetchall():
-                tid = row['team_id']
-                mn = row['model_name']
-                if tid not in power_model_detail:
-                    power_model_detail[tid] = {}
-                power_model_detail[tid][mn] = {
-                    'avg_win_prob': row['avg_win_prob'],
-                    'model_rank': row['model_rank'],
-                }
-
-            # Determine model names ordered by ensemble weight
-            model_weights = {
-                'prior': 0.16, 'elo': 0.15, 'conference': 0.12,
-                'advanced': 0.12, 'log5': 0.10, 'poisson': 0.08,
-                'pythagorean': 0.08, 'lightgbm': 0.08, 'xgboost': 0.06,
-                'pitching': 0.05, 'neural': 0.00,
-            }
-            all_models = set()
-            for d in power_model_detail.values():
-                all_models.update(d.keys())
-            all_models.discard('ensemble')
-            power_model_names = sorted(all_models, key=lambda m: -model_weights.get(m, 0))
 
             # Filter by conference if specified
             if conference:
@@ -174,10 +141,7 @@ def rankings():
                           conferences=conferences,
                           selected_conference=conference,
                           power_rankings=power_rankings,
-                          power_rankings_date=power_rankings_date,
-                          power_model_detail=power_model_detail,
-                          power_model_names=power_model_names,
-                          featured_team_id=featured_team_id)
+                          power_rankings_date=power_rankings_date)
     cache.set(cache_key, result, timeout=600)
     return result
 
@@ -193,6 +157,18 @@ def standings():
 
     conn = get_connection()
     c = conn.cursor()
+
+    # Season context: year for the title, plus an end-of-season note in the offseason
+    # (no final game within the last 14 days — same rule as the dashboard recap)
+    season_year = None
+    season_ended = None
+    c.execute("SELECT MAX(date) FROM games WHERE status = 'final'")
+    last_date_row = c.fetchone()
+    if last_date_row and last_date_row[0]:
+        last_game = datetime.strptime(last_date_row[0], '%Y-%m-%d')
+        season_year = last_game.year
+        if (datetime.now() - last_game).days > 14:
+            season_ended = last_game.strftime('%B %-d')
 
     standings_data = {}
     for conf in conferences_to_show:
@@ -212,16 +188,7 @@ def standings():
             games = runs['games'] or 1
 
             # Conference record
-            c.execute('''
-                SELECT 
-                    SUM(CASE WHEN winner_id = ? THEN 1 ELSE 0 END) as wins,
-                    SUM(CASE WHEN winner_id != ? AND winner_id IS NOT NULL THEN 1 ELSE 0 END) as losses
-                FROM games
-                WHERE ((home_team_id = ? AND away_team_id IN (SELECT id FROM teams WHERE conference = ?))
-                    OR (away_team_id = ? AND home_team_id IN (SELECT id FROM teams WHERE conference = ?)))
-                AND status = 'final' AND is_conference_game = 1
-            ''', (t['id'], t['id'], t['id'], conf, t['id'], conf))
-            conf_rec = c.fetchone()
+            conf_rec = get_team_record(t['id'], conference_only=True)
 
             # Streak
             c.execute('''
@@ -251,6 +218,7 @@ def standings():
                 'wins': record['wins'],
                 'losses': record['losses'],
                 'win_pct': f".{int(record['pct']*1000):03d}" if record['pct'] < 1 else '1.000',
+                'win_pct_num': record['pct'],
                 'conf_wins': conf_rec['wins'] or 0 if conf_rec else 0,
                 'conf_losses': conf_rec['losses'] or 0 if conf_rec else 0,
                 'rs_avg': rs_avg,
@@ -260,7 +228,17 @@ def standings():
                 'streak': streak
             })
 
-        teams.sort(key=lambda x: (-x['wins'], x['losses'], -x['elo']))
+        # Conference standings: conference record first, then tiebreakers
+        teams.sort(
+            key=lambda x: (
+                -(x['conf_wins'] / max(1, x['conf_wins'] + x['conf_losses'])),  # conf win%
+                -x['conf_wins'],                                                # more conf wins
+                x['conf_losses'],                                               # fewer conf losses
+                -x['win_pct_num'],                                              # overall win%
+                -x['run_diff'],                                                 # run differential
+                -x['elo']                                                       # model strength fallback
+            )
+        )
         standings_data[conf] = teams
 
     conn.close()
@@ -270,4 +248,6 @@ def standings():
     return render_template('standings.html',
         standings=standings_data,
         conferences=all_conferences,
-        selected_conf=selected_conf)
+        selected_conf=selected_conf,
+        season_year=season_year,
+        season_ended=season_ended)

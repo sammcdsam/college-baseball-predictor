@@ -3,16 +3,6 @@
     <div class="card-header bg-maroon text-white">
         <i class="bi bi-check-circle"></i> Final Scores
         <span class="badge bg-light text-dark ms-2">{{ completed_games|length }}</span>
-        {% if accuracy_pct is not none %}
-        <span class="badge {% if accuracy_pct >= 55 %}bg-success{% elif accuracy_pct >= 50 %}bg-warning{% else %}bg-danger{% endif %} ms-2">
-            Ens {{ accuracy_pct }}%
-        </span>
-        {% endif %}
-        {% if nn_accuracy_pct is not none %}
-        <span class="badge {% if nn_accuracy_pct >= 55 %}bg-success{% elif nn_accuracy_pct >= 50 %}bg-warning{% else %}bg-danger{% endif %} ms-2">
-            NN {{ nn_accuracy_pct }}%
-        </span>
-        {% endif %}
     </div>
     <div class="card-body p-0">
         <div class="row g-0">

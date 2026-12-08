@@ -388,7 +388,24 @@ class StatBroadcastPoller:
         xml_file = event.get('xml_file', '')
 
         if not xml_file:
-            return False
+            # Try to backfill xml_file from SB event info API
+            try:
+                info = self.client.get_event_info(sb_id)
+                if info and info.get('xml_file'):
+                    xml_file = info['xml_file']
+                    group_id = info.get('group_id', '')
+                    with self._db_lock:
+                        conn = self._get_conn()
+                        conn.execute(
+                            "UPDATE statbroadcast_events SET xml_file = ?, group_id = ? WHERE sb_event_id = ?",
+                            (xml_file, group_id, sb_id),
+                        )
+                        conn.commit()
+                    logger.info("Backfilled xml_file for SB event %s: %s", sb_id, xml_file)
+                else:
+                    return False
+            except Exception:
+                return False
 
         filetime = self._filetimes.get(sb_id, 0)
 
@@ -550,8 +567,25 @@ class StatBroadcastPoller:
         xml_file = event.get('xml_file', '')
 
         if not xml_file:
-            logger.warning("No xml_file for SB event %s", sb_id)
-            return False
+            # Try to backfill xml_file from SB event info API
+            try:
+                info = self.client.get_event_info(sb_id)
+                if info and info.get('xml_file'):
+                    xml_file = info['xml_file']
+                    group_id = info.get('group_id', '')
+                    conn = self._get_conn()
+                    conn.execute(
+                        "UPDATE statbroadcast_events SET xml_file = ?, group_id = ? WHERE sb_event_id = ?",
+                        (xml_file, group_id, sb_id),
+                    )
+                    conn.commit()
+                    logger.info("Backfilled xml_file for SB event %s: %s", sb_id, xml_file)
+                else:
+                    logger.warning("No xml_file for SB event %s (backfill failed)", sb_id)
+                    return False
+            except Exception:
+                logger.warning("No xml_file for SB event %s (SB unreachable)", sb_id)
+                return False
 
         filetime = self._filetimes.get(sb_id, 0)
 

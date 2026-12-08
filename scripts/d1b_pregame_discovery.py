@@ -53,8 +53,10 @@ logger = logging.getLogger(__name__)
 
 def run_browser_cmd(args, timeout=30):
     """Run an openclaw browser CLI command and return parsed JSON."""
-    cmd = [OPENCLAW_BIN, "browser"] + args + ["--browser-profile", PROFILE, "--json"]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # Parent options must precede the subcommand (openclaw >= 2026.4 strict parsing)
+    cmd = [OPENCLAW_BIN, "browser", "--browser-profile", PROFILE, "--json",
+           "--timeout", str(timeout * 1000)] + args
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 10)
     if result.returncode != 0:
         raise RuntimeError("Browser command failed: {}".format(result.stderr[:300]))
     return json.loads(result.stdout)
@@ -422,17 +424,16 @@ def register_sb_events(d1b_games, date_str, slug_map, conn):
                     logger.info("  Fallback match: %s -> %s (other team unresolved)", known_id, game_id)
 
         # Fetch event info from SB to get xml_file and group_id
+        info = None
         try:
             info = client.get_event_info(sb_id)
         except Exception as e:
             logger.warning(
-                "TRACE SB D1B skip reason=event_info_fetch_failed sb_id=%s game=%s error=%s",
+                "TRACE SB D1B event_info_fetch_failed sb_id=%s game=%s error=%s — registering with D1B data only",
                 sb_id, game_id or "unmatched", str(e)[:180],
             )
-            skipped += 1
-            continue
 
-        if not info or info.get("sport") != "bsgame":
+        if info and info.get("sport") != "bsgame":
             logger.info(
                 "TRACE SB D1B skip reason=non_baseball_or_empty sb_id=%s game=%s sport=%s",
                 sb_id, game_id or "unmatched", info.get("sport") if info else "none",
@@ -456,30 +457,49 @@ def register_sb_events(d1b_games, date_str, slug_map, conn):
                     (game_id, date_str),
                 )
 
+        # Build home/visitor display names from DB if SB info unavailable
+        home_display = ""
+        visitor_display = ""
+        if info:
+            home_display = unescape(info.get("home", ""))
+            visitor_display = unescape(info.get("visitor", ""))
+        else:
+            # Resolve display names from teams table
+            if home_id:
+                row = conn.execute("SELECT name FROM teams WHERE id = ?", (home_id,)).fetchone()
+                if row:
+                    home_display = row[0] if isinstance(row, tuple) else row["name"]
+            if away_id:
+                row = conn.execute("SELECT name FROM teams WHERE id = ?", (away_id,)).fetchone()
+                if row:
+                    visitor_display = row[0] if isinstance(row, tuple) else row["name"]
+
         _upsert_sb_event(conn, {
             "sb_event_id": sb_id,
             "game_id": game_id,
-            "home_team": unescape(info.get("home", "")),
-            "visitor_team": unescape(info.get("visitor", "")),
+            "home_team": home_display,
+            "visitor_team": visitor_display,
             "home_team_id": home_id,
             "visitor_team_id": away_id,
             "game_date": date_str,
-            "group_id": info.get("group_id", ""),
-            "xml_file": info.get("xml_file", ""),
-            "completed": 1 if info.get("completed") else 0,
+            "group_id": info.get("group_id", "") if info else "",
+            "xml_file": info.get("xml_file", "") if info else "",
+            "completed": 1 if (info and info.get("completed")) else 0,
         })
         registered += 1
         existing.add(sb_id)
         if game_id:
             _assigned_games.add(game_id)
-        logger.info("  Registered SB event %s for %s @ %s (game %s)",
-                     sb_id, dg["a"], dg["h"], game_id or "unmatched")
+        source_label = "d1b_link" if info else "d1b_link_no_sb_verify"
+        logger.info("  Registered SB event %s for %s @ %s (game %s) [%s]",
+                     sb_id, dg["a"], dg["h"], game_id or "unmatched", source_label)
         logger.info(
-            "TRACE SB RESOLVED game=%s source=d1b_link sb_id=%s group_id=%s xml=%s mapped_away=%s mapped_home=%s",
+            "TRACE SB RESOLVED game=%s source=%s sb_id=%s group_id=%s xml=%s mapped_away=%s mapped_home=%s",
             game_id or "unmatched",
+            source_label,
             sb_id,
-            info.get("group_id", ""),
-            info.get("xml_file", ""),
+            info.get("group_id", "") if info else "",
+            info.get("xml_file", "") if info else "",
             away_id or "?",
             home_id or "?",
         )

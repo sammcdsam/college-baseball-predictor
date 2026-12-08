@@ -407,8 +407,9 @@ class TestHelpers:
     os.environ.get('CI') == 'true' or os.environ.get('SKIP_LIVE') == '1',
     reason="Live network test"
 )
+@pytest.mark.integration
 class TestLiveIntegration:
-    """These tests hit the real StatBroadcast API. Run manually."""
+    """These tests hit the real StatBroadcast API. Run manually with `-m integration`."""
 
     def test_event_info_real(self):
         client = StatBroadcastClient()

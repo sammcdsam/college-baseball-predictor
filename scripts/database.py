@@ -87,6 +87,27 @@ def _ensure_prediction_provenance_schema(conn):
     c.execute("CREATE INDEX IF NOT EXISTS idx_model_pred_train_filter ON model_predictions(model_name, prediction_source, predicted_at)")
 
 
+def _ensure_games_live_schema(conn):
+    """Ensure games has the live-data columns added after the original schema."""
+    c = conn.cursor()
+    c.execute("PRAGMA table_info(games)")
+    cols = {row[1] for row in c.fetchall()}
+
+    live_columns = [
+        ("inning_text", "TEXT"),
+        ("home_hits", "INTEGER"),
+        ("away_hits", "INTEGER"),
+        ("home_errors", "INTEGER"),
+        ("away_errors", "INTEGER"),
+        ("linescore_json", "TEXT"),
+        ("situation_json", "TEXT"),
+        ("status_locked", "INTEGER DEFAULT 0"),
+    ]
+    for name, typ in live_columns:
+        if name not in cols:
+            c.execute(f"ALTER TABLE games ADD COLUMN {name} {typ}")
+
+
 def init_database():
     """Initialize database schema"""
     conn = get_connection()
@@ -186,6 +207,14 @@ def init_database():
             status TEXT DEFAULT 'scheduled',  -- scheduled, final, postponed, cancelled
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            inning_text TEXT,
+            home_hits INTEGER,
+            away_hits INTEGER,
+            home_errors INTEGER,
+            away_errors INTEGER,
+            linescore_json TEXT,
+            situation_json TEXT,
+            status_locked INTEGER DEFAULT 0,  -- manual fix protection: pollers must not overwrite
             FOREIGN KEY (home_team_id) REFERENCES teams(id),
             FOREIGN KEY (away_team_id) REFERENCES teams(id),
             FOREIGN KEY (tournament_id) REFERENCES tournaments(id)
@@ -342,6 +371,7 @@ def init_database():
     c.execute('CREATE INDEX IF NOT EXISTS idx_blh_date ON betting_line_history(date)')
 
     _ensure_prediction_provenance_schema(conn)
+    _ensure_games_live_schema(conn)
 
     conn.commit()
     conn.close()
@@ -436,14 +466,24 @@ def get_team_record(team_id, conference_only=False):
     
     if conference_only:
         c.execute('''
-            SELECT 
-                COUNT(CASE WHEN winner_id = ? THEN 1 END) as wins,
-                COUNT(CASE WHEN winner_id != ? AND winner_id IS NOT NULL THEN 1 END) as losses
-            FROM games
-            WHERE (home_team_id = ? OR away_team_id = ?)
-            AND is_conference_game = 1
-            AND status = 'final'
-        ''', (team_id, team_id, team_id, team_id))
+            SELECT
+                COUNT(CASE WHEN g.winner_id = ? THEN 1 END) as wins,
+                COUNT(CASE WHEN g.winner_id != ? AND g.winner_id IS NOT NULL THEN 1 END) as losses
+            FROM games g
+            LEFT JOIN teams h ON g.home_team_id = h.id
+            LEFT JOIN teams a ON g.away_team_id = a.id
+            LEFT JOIN teams t ON t.id = ?
+            WHERE (g.home_team_id = ? OR g.away_team_id = ?)
+            AND g.status = 'final'
+            AND (
+                g.is_conference_game = 1
+                OR (
+                    t.conference IS NOT NULL AND t.conference != ''
+                    AND h.conference = t.conference
+                    AND a.conference = t.conference
+                )
+            )
+        ''', (team_id, team_id, team_id, team_id, team_id))
     else:
         c.execute('''
             SELECT 

@@ -44,32 +44,10 @@
                         </thead>
                         <tbody>
                             {% set rankings = historical if historical else top_25 %}
-                            {% for team in rankings %}
-                            {% set tid = team.id if team.id else team.team_id %}
-                            <tr class="{% if tid not in elo_ids %}table-light{% endif %}">
-                                <td class="text-center">
-                                    <span class="badge bg-maroon">{{ team.rank if team.rank else team.current_rank }}</span>
-                                </td>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <img src="{{ team_logo(tid, 24) }}" height="24" class="me-2" onerror="this.style.display='none'">
-                                        <div>
-                                            <a href="/team/{{ tid }}" class="team-link"><strong>{{ team.name }}</strong></a>
-                                            <br><small class="text-muted">{{ team.conference or '' }}</small>
-                                            {% if tid not in elo_ids %}
-                                            <span class="badge bg-secondary ms-1" title="Not in Sam's Top 25">D1BB only</span>
-                                            {% endif %}
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="text-center">
-                                    {% if team.wins is defined %}{{ team.wins }}-{{ team.losses }}{% else %}—{% endif %}
-                                </td>
-                                <td class="text-end">
-                                    {% if team.elo_rating %}{{ team.elo_rating|round(0)|int }}{% else %}—{% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
+                            {%- for team in rankings %}
+                            {%- set tid = team.id if team.id else team.team_id %}
+                            <tr class="{% if tid not in elo_ids %}table-light{% endif %}"><td class="text-center"><span class="badge bg-maroon">{{ team.rank if team.rank else team.current_rank }}</span></td><td><div class="d-flex align-items-center"><img src="{{ team_logo(tid, 24) }}" height="24" class="me-2" onerror="this.style.display='none'"><div><a href="/team/{{ tid }}" class="team-link"><strong>{{ team.name }}</strong></a><br><small class="text-muted">{{ team.conference or '' }}</small>{% if tid not in elo_ids %}<span class="badge bg-secondary ms-1" title="Not in Sam's Top 25">D1BB only</span>{% endif %}</div></div></td><td class="text-center">{% if team.wins is defined %}{{ team.wins }}-{{ team.losses }}{% else %}—{% endif %}</td><td class="text-end">{% if team.elo_rating %}{{ team.elo_rating|round(0)|int }}{% else %}—{% endif %}</td></tr>
+                            {%- endfor %}
                         </tbody>
                     </table>
                 </div>
@@ -100,39 +78,9 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for team in elo_top_25 %}
-                            <tr class="{% if team.team_id not in ap_ids %}table-light{% endif %}">
-                                <td class="text-center">
-                                    <span class="badge" style="background-color: #2563eb;">{{ team.elo_rank }}</span>
-                                </td>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <img src="{{ team_logo(team.team_id, 24) }}" height="24" class="me-2" onerror="this.style.display='none'">
-                                        <div>
-                                            <a href="/team/{{ team.team_id }}" class="team-link"><strong>{{ team.name }}</strong></a>
-                                            <br><small class="text-muted">{{ team.conference or '' }}</small>
-                                            {% if team.team_id not in ap_ids %}
-                                            <span class="badge bg-secondary ms-1" title="Not in D1BB Top 25">Elo only</span>
-                                            {% endif %}
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="text-center">{{ team.wins }}-{{ team.losses }}</td>
-                                <td class="text-end"><strong>{{ team.rating|round(0)|int }}</strong></td>
-                                <td class="text-center">
-                                    {% if team.sos %}
-                                    <span class="{% if team.sos >= 1550 %}text-danger{% elif team.sos >= 1500 %}text-warning{% else %}text-muted{% endif %}">{{ team.sos }}</span>
-                                    {% else %}—{% endif %}
-                                </td>
-                                <td class="text-center">
-                                    {% if team.current_rank %}
-                                    <span class="badge bg-maroon">{{ team.current_rank }}</span>
-                                    {% else %}
-                                    <span class="text-muted">NR</span>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
+                            {%- for team in elo_top_25 %}
+                            <tr class="{% if team.team_id not in ap_ids %}table-light{% endif %}"><td class="text-center"><span class="badge" style="background-color: #2563eb;">{{ team.elo_rank }}</span></td><td><div class="d-flex align-items-center"><img src="{{ team_logo(team.team_id, 24) }}" height="24" class="me-2" onerror="this.style.display='none'"><div><a href="/team/{{ team.team_id }}" class="team-link"><strong>{{ team.name }}</strong></a><br><small class="text-muted">{{ team.conference or '' }}</small>{% if team.team_id not in ap_ids %}<span class="badge bg-secondary ms-1" title="Not in D1BB Top 25">Elo only</span>{% endif %}</div></div></td><td class="text-center">{{ team.wins }}-{{ team.losses }}</td><td class="text-end"><strong>{{ team.rating|round(0)|int }}</strong></td><td class="text-center">{% if team.sos %}<span class="{% if team.sos >= 1550 %}text-danger{% elif team.sos >= 1500 %}text-warning{% else %}text-muted{% endif %}">{{ team.sos }}</span>{% else %}—{% endif %}</td><td class="text-center">{% if team.current_rank %}<span class="badge bg-maroon">{{ team.current_rank }}</span>{% else %}<span class="text-muted">NR</span>{% endif %}</td></tr>
+                            {%- endfor %}
                         </tbody>
                     </table>
                 </div>
@@ -143,21 +91,11 @@
 
 <!-- Model Power Rankings -->
 {% if power_rankings %}
-{% set model_abbrev = {
-    'prior': 'Prior', 'elo': 'Elo', 'conference': 'Conf', 'advanced': 'Adv',
-    'log5': 'Log5', 'poisson': 'Pois', 'pythagorean': 'Pyth', 'lightgbm': 'LGB',
-    'xgboost': 'XGB', 'pitching': 'Pitch', 'neural': 'NN'
-} %}
-{% set model_weights = {
-    'prior': 16, 'elo': 15, 'conference': 12, 'advanced': 12,
-    'log5': 10, 'poisson': 8, 'pythagorean': 8, 'lightgbm': 8,
-    'xgboost': 6, 'pitching': 5, 'neural': 0
-} %}
 <div class="card mt-4">
     <div class="card-header" style="background: linear-gradient(135deg, #059669, #047857); color: white;">
         <div class="d-flex justify-content-between align-items-center">
             <span><i class="bi bi-lightning-charge-fill"></i> Model Power Rankings</span>
-            <small class="opacity-75">Round-robin simulation • {{ power_rankings|length }} teams • {{ power_model_names|length }} models • Updated {{ power_rankings_date or 'N/A' }}</small>
+            <small class="opacity-75">Round-robin simulation • {{ power_rankings|length }} teams • Updated {{ power_rankings_date or 'N/A' }}</small>
         </div>
     </div>
     <div class="card-body p-0">
@@ -167,80 +105,15 @@
                     <tr>
                         <th style="width: 40px;" class="text-center">#</th>
                         <th>Team</th>
-                        <th class="text-center d-none d-md-table-cell">Rec</th>
+                        <th class="text-center">Rec</th>
                         <th class="text-end">Composite</th>
-                        {% for mn in power_model_names %}
-                        <th class="text-center d-none d-lg-table-cell" style="width: 52px;" title="{{ mn }} ({{ model_weights.get(mn, 0) }}% weight)">
-                            <span style="font-size: 0.75rem;">{{ model_abbrev.get(mn, mn[:4]) }}</span>
-                        </th>
-                        {% endfor %}
-                        <th class="text-center" style="width: 55px;">Move</th>
-                        <th class="text-center d-none d-md-table-cell" style="width: 40px;">AP</th>
-                        <th class="text-center d-none d-md-table-cell" style="width: 40px;">Elo</th>
+                        <th class="text-center" style="width: 40px;">AP</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for team in power_rankings %}
-                    <tr>
-                        <td class="text-center">
-                            <span class="badge" style="background-color: #059669;">{{ team.rank }}</span>
-                        </td>
-                        <td style="white-space: nowrap;">
-                            <a href="/team/{{ team.team_id }}" class="team-link"><strong>{{ team.team_name }}</strong></a>
-                            <br><small class="text-muted">{{ team.conference or '' }}</small>
-                        </td>
-                        <td class="text-center d-none d-md-table-cell">
-                            {{ team.wins }}-{{ team.losses }}
-                        </td>
-                        <td class="text-end">
-                            <strong>{{ '%.1f'|format(team.power_score * 100) }}%</strong>
-                            <div class="progress" style="height: 4px; width: 50px; display: inline-block; vertical-align: middle; margin-left: 3px;">
-                                <div class="progress-bar bg-success" style="width: {{ (team.power_score * 100)|round|int }}%"></div>
-                            </div>
-                        </td>
-                        {% for mn in power_model_names %}
-                        <td class="text-center d-none d-lg-table-cell" style="font-size: 0.78rem;">
-                            {% set detail = power_model_detail.get(team.team_id, {}).get(mn) %}
-                            {% if detail %}
-                                {% set wp = detail.avg_win_prob %}
-                                <span class="{% if wp >= 0.75 %}text-success fw-bold{% elif wp >= 0.60 %}text-success{% elif wp < 0.45 %}text-danger{% else %}text-muted{% endif %}"
-                                      title="#{{ detail.model_rank }} in {{ mn }}">
-                                    {{ '%.0f'|format(wp * 100) }}
-                                </span>
-                            {% else %}
-                                <span class="text-muted">—</span>
-                            {% endif %}
-                        </td>
-                        {% endfor %}
-                        <td class="text-center">
-                            {% if team.rank_change is not none and team.rank_change != 0 %}
-                                {% if team.rank_change > 0 %}
-                                <span class="text-success"><i class="bi bi-arrow-up"></i> {{ team.rank_change }}</span>
-                                {% else %}
-                                <span class="text-danger"><i class="bi bi-arrow-down"></i> {{ team.rank_change|abs }}</span>
-                                {% endif %}
-                            {% elif team.rank_change == 0 %}
-                                <span class="text-muted">–</span>
-                            {% else %}
-                                <span class="badge bg-success">NEW</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-center d-none d-md-table-cell">
-                            {% if team.ap_rank %}
-                            <span class="badge bg-maroon">{{ team.ap_rank }}</span>
-                            {% else %}
-                            <span class="text-muted">NR</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-center d-none d-md-table-cell">
-                            {% if team.elo_rank %}
-                            <span class="badge" style="background-color: #2563eb;">{{ team.elo_rank }}</span>
-                            {% else %}
-                            <span class="text-muted">NR</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
+                    {%- for team in power_rankings %}
+                    <tr><td class="text-center"><span class="badge" style="background-color: #059669;">{{ team.rank }}</span></td><td style="white-space: nowrap;"><a href="/team/{{ team.team_id }}" class="team-link"><strong>{{ team.team_name }}</strong></a><br><small class="text-muted">{{ team.conference or '' }}</small></td><td class="text-center">{{ team.wins }}-{{ team.losses }}</td><td class="text-end"><strong>{{ '%.1f'|format(team.power_score * 100) }}%</strong></td><td class="text-center">{% if team.ap_rank %}<span class="badge bg-maroon">{{ team.ap_rank }}</span>{% else %}<span class="text-muted">NR</span>{% endif %}</td></tr>
+                    {%- endfor %}
                 </tbody>
             </table>
         </div>

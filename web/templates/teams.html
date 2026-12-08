@@ -16,11 +16,11 @@
 <div class="card mb-3">
     <div class="card-body py-2">
         <div class="row g-2 align-items-center">
-            <div class="col-12 col-md-5">
+            <div class="col-12 col-md-6">
                 <label for="teamSearch" class="visually-hidden">Search teams</label>
                 <input type="search" class="form-control" id="teamSearch" placeholder="Search team, nickname, or conference..." autocomplete="off">
             </div>
-            <div class="col-8 col-md-3">
+            <div class="col-8 col-md-4">
                 <label for="conferenceFilter" class="visually-hidden">Filter by conference</label>
                 <select class="form-select" id="conferenceFilter">
                     <option value="">All Conferences</option>
@@ -34,23 +34,19 @@
                     ★ Following
                 </button>
             </div>
-            <div class="col-12 col-md-2 text-md-end">
-                <small class="text-muted">Follow teams here. Set My Team from the menu.</small>
-            </div>
         </div>
     </div>
 </div>
 
 <div class="filter-bar mb-3">
     <span class="text-muted me-2">Sort by:</span>
-    <div class="btn-group" role="group">
-        <a href="/teams?sort=name" class="btn btn-outline-secondary {% if sort_by == 'name' %}active{% endif %}">Name</a>
-        <a href="/teams?sort=elo" class="btn btn-outline-secondary {% if sort_by == 'elo' %}active{% endif %}">Elo</a>
-        <a href="/teams?sort=rank" class="btn btn-outline-secondary {% if sort_by == 'rank' %}active{% endif %}">Rank</a>
-        <a href="/teams?sort=win_pct" class="btn btn-outline-secondary {% if sort_by == 'win_pct' %}active{% endif %}">Win %</a>
-        <a href="/teams?sort=rpi" class="btn btn-outline-secondary {% if sort_by == 'rpi' %}active{% endif %}">RPI</a>
-        <a href="/teams?sort=sos" class="btn btn-outline-secondary {% if sort_by == 'sos' %}active{% endif %}">SOS</a>
-        <a href="/teams?sort=conference" class="btn btn-outline-secondary {% if sort_by == 'conference' %}active{% endif %}">Conference</a>
+    <div class="btn-group" role="group" id="teamSortGroup">
+        <button type="button" class="btn btn-outline-secondary active" data-sort="name" onclick="sortTeams('name')">Name</button>
+        <button type="button" class="btn btn-outline-secondary" data-sort="elo" onclick="sortTeams('elo')">Elo</button>
+        <button type="button" class="btn btn-outline-secondary" data-sort="rank" onclick="sortTeams('rank')">Rank</button>
+        <button type="button" class="btn btn-outline-secondary" data-sort="win_pct" onclick="sortTeams('win_pct')">Win %</button>
+        <button type="button" class="btn btn-outline-secondary" data-sort="site_rank" onclick="sortTeams('site_rank')">Site Rank</button>
+        <button type="button" class="btn btn-outline-secondary" data-sort="conference" onclick="sortTeams('conference')">Conference</button>
     </div>
 </div>
 
@@ -66,13 +62,12 @@
                     <th class="text-center">Record</th>
                     <th class="text-center">Win %</th>
                     <th class="text-end">Elo Rating</th>
-                    <th class="text-center">RPI Rank</th>
-                    <th class="text-center">SOS</th>
+                    <th class="text-center">Site Rank</th>
                 </tr>
             </thead>
             <tbody>
                 {% for team in teams %}
-                <tr data-conference="{{ team.conference or '' }}" data-team-id="{{ team.id }}" data-team-name="{{ team.name }}" data-team-nickname="{{ team.nickname or '' }}" data-c1="{{ team.primary_color or '#5D1725' }}" data-c2="{{ team.secondary_color or '#777777' }}">
+                <tr data-conference="{{ team.conference or '' }}" data-team-id="{{ team.id }}" data-team-name="{{ team.name }}" data-team-nickname="{{ team.nickname or '' }}" data-rank="{{ team.current_rank or '' }}" data-elo="{{ team.elo_rating or '' }}" data-win-pct="{{ team.win_pct or '' }}" data-site-rank="{{ team.sams_rank or '' }}" data-c1="{{ team.primary_color or '#5D1725' }}" data-c2="{{ team.secondary_color or '#777777' }}">
                     <td class="text-center">
                         {% if team.current_rank %}
                         <span class="badge bg-maroon">{{ team.current_rank }}</span>
@@ -135,22 +130,11 @@
                         <span class="text-muted">—</span>
                         {% endif %}
                     </td>
-                    <td class="text-center">
-                        {% if team.overall_sos is not none %}
-                        {{ '%.3f'|format(team.overall_sos) }}
-                        {% else %}
-                        <span class="text-muted">—</span>
-                        {% endif %}
-                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
-</div>
-
-<div class="text-center text-muted mt-3">
-    <small>Showing {{ teams|length }} teams</small>
 </div>
 {% endblock %}
 
@@ -261,6 +245,37 @@ function toggleFollowedOnly() {
     followedOnly = !followedOnly;
     refreshTeamControls();
     applyTeamsFilters();
+}
+
+const TEAM_SORT_KEYS = {
+    name: row => [(row.dataset.teamName || '').toLowerCase()],
+    elo: row => [-(parseFloat(row.dataset.elo) || 0)],
+    rank: row => [parseInt(row.dataset.rank, 10) || 999, (row.dataset.teamName || '').toLowerCase()],
+    win_pct: row => [-(parseFloat(row.dataset.winPct) || 0)],
+    site_rank: row => [parseInt(row.dataset.siteRank, 10) || 9999, (row.dataset.teamName || '').toLowerCase()],
+    conference: row => [(row.dataset.conference || '\uffff').toLowerCase(), (row.dataset.teamName || '').toLowerCase()]
+};
+
+function sortTeams(sortKey) {
+    const keyFn = TEAM_SORT_KEYS[sortKey] || TEAM_SORT_KEYS.name;
+    const tbody = document.querySelector('#teamsTable tbody');
+    if (!tbody) return;
+
+    const rows = getTeamRows();
+    rows.sort((a, b) => {
+        const ka = keyFn(a);
+        const kb = keyFn(b);
+        for (let i = 0; i < ka.length; i++) {
+            if (ka[i] < kb[i]) return -1;
+            if (ka[i] > kb[i]) return 1;
+        }
+        return 0;
+    });
+    rows.forEach(row => tbody.appendChild(row));
+
+    document.querySelectorAll('#teamSortGroup [data-sort]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.sort === sortKey);
+    });
 }
 
 document.addEventListener('DOMContentLoaded', function() {
